@@ -1,18 +1,17 @@
+import { themedStyles } from './theme';
 import type { ComponentProps } from 'react';
 import { I18nManager, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import type { Activity, Expense } from './ledger';
-import { activityAmount, activityDate, activityLabel, amount, colors } from './presentation';
+import { activityAmount, activityDate, activityLabel, amount } from './presentation';
 import { pocketLabels, type Pocket } from './planning';
 
-const { green, ink, muted, white } = colors;
-export const line = '#E5E7DD';
-export const tint = '#E7EEE3';
 export type Tab = 'today' | 'plan' | 'history' | 'settings';
 type Icon = ComponentProps<typeof Ionicons>['name'];
 
 export function PageHeading({ title, subtitle }: { title: string; subtitle?: string }) {
+  const { styles } = useStyles();
   return (
     <View style={styles.heading}>
       <Text accessibilityRole="header" style={styles.title}>{title}</Text>
@@ -37,6 +36,7 @@ export function TabBar({ selected, position, onSelect }: {
   position: SharedValue<number>;
   onSelect: (tab: Tab) => void;
 }) {
+  const { colors, styles } = useStyles();
   const rowWidth = useSharedValue(0);
   const axis = I18nManager.isRTL ? -1 : 1;
   const indicator = useAnimatedStyle(() => {
@@ -62,7 +62,7 @@ export function TabBar({ selected, position, onSelect }: {
               style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
             >
               <View style={styles.tabIcon}>
-                <Ionicons name={active ? selectedIcon : icon} color={active ? green : muted}
+                <Ionicons name={active ? selectedIcon : icon} color={active ? colors.accent : colors.muted}
                   size={21} importantForAccessibility="no" />
               </View>
               <Text style={[styles.tabLabel, active && styles.activeLabel]}>{label}</Text>
@@ -77,6 +77,7 @@ export function TabBar({ selected, position, onSelect }: {
 export function PocketPicker({ pocket, onChange, disabled }: {
   pocket: Pocket; onChange: (pocket: Pocket) => void; disabled?: boolean;
 }) {
+  const { styles } = useStyles();
   return (
     <View accessibilityRole="radiogroup" style={styles.pocketRow}>
       {(['cash', 'gcash'] as const).map((value) => (
@@ -108,13 +109,14 @@ export function ActivityRow({ entry, onEdit, divided = false }: {
   onEdit?: (expense: Expense) => void;
   divided?: boolean;
 }) {
+  const { colors, styles } = useStyles();
   const editable = entry.kind !== 'baon' && entry.kind !== 'correction' && entry.kind !== 'transfer' && onEdit;
   const label = activityLabel(entry);
   const rowStyle = [styles.row, divided && styles.divided];
   const content = (
     <>
       <View style={styles.rowIcon}>
-        <Ionicons name={activityIcons[entry.kind] ?? 'pricetag-outline'} size={18} color={green} importantForAccessibility="no" />
+        <Ionicons name={activityIcons[entry.kind] ?? 'pricetag-outline'} size={18} color={colors.accent} importantForAccessibility="no" />
       </View>
       <View style={styles.rowCopy}>
         <Text style={styles.rowLabel}>{label}</Text>
@@ -123,7 +125,7 @@ export function ActivityRow({ entry, onEdit, divided = false }: {
         </Text>
       </View>
       <Text style={[styles.rowAmount, entry.kind === 'baon' && styles.activeLabel]}>{activityAmount(entry)}</Text>
-      {editable && <Ionicons name="chevron-forward" color={muted} size={15} importantForAccessibility="no" />}
+      {editable && <Ionicons name="chevron-forward" color={colors.muted} size={15} importantForAccessibility="no" />}
     </>
   );
   if (entry.kind === 'baon' || entry.kind === 'correction' || entry.kind === 'transfer' || !onEdit) {
@@ -141,30 +143,30 @@ export function ActivityRow({ entry, onEdit, divided = false }: {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colors) => ({
   heading: { gap: 4 },
-  title: { color: ink, fontSize: 37, letterSpacing: -1.4, fontWeight: '700' },
-  secondary: { color: muted, fontSize: 15 },
-  tabSurface: { backgroundColor: white, borderTopWidth: StyleSheet.hairlineWidth, borderColor: line },
+  title: { color: colors.text, fontSize: 37, letterSpacing: -1.4, fontWeight: '700' },
+  secondary: { color: colors.muted, fontSize: 15 },
+  tabSurface: { backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   tabs: { flexDirection: 'row', alignSelf: 'center', width: '100%', maxWidth: 540 },
   tab: { flex: 1, alignItems: 'center', gap: 3, minHeight: 63, paddingTop: 8, paddingBottom: 7 },
   tabIcon: { height: 29, alignItems: 'center', justifyContent: 'center' },
   tabIndicator: { position: 'absolute', start: 0, top: 8, width: indicatorWidth, height: 29,
-    borderRadius: 15, backgroundColor: '#E5EED2' },
-  tabSelected: { backgroundColor: tint },
-  tabLabel: { color: muted, fontSize: 12, fontWeight: '500' },
-  activeLabel: { color: green, fontWeight: '700' },
+    borderRadius: 15, backgroundColor: colors.tint },
+  tabSelected: { backgroundColor: colors.tint, borderColor: colors.accent },
+  tabLabel: { color: colors.muted, fontSize: 12, fontWeight: '500' },
+  activeLabel: { color: colors.accent, fontWeight: '700' },
   pressed: { opacity: 0.7 },
   pocketRow: { flexDirection: 'row', gap: 8 },
   pocketChoice: { flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center',
-    borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, borderColor: line },
+    borderRadius: 11, borderWidth: 1, borderColor: colors.outline },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 14,
     gap: 10, minHeight: 60 },
-  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: line },
-  rowIcon: { width: 35, height: 35, borderRadius: 11, backgroundColor: tint,
+  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  rowIcon: { width: 35, height: 35, borderRadius: 11, backgroundColor: colors.tint,
     alignItems: 'center', justifyContent: 'center' },
   rowCopy: { flex: 1, gap: 3 },
-  rowLabel: { color: ink, fontSize: 15, fontWeight: '600' },
-  rowMeta: { color: muted, fontSize: 12 },
-  rowAmount: { color: ink, fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
-});
+  rowLabel: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  rowMeta: { color: colors.muted, fontSize: 12 },
+  rowAmount: { color: colors.text, fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
+}));

@@ -1,19 +1,19 @@
+import { themedStyles } from './theme';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { StatusBar } from 'expo-status-bar';
 import Animated, { FadeInLeft, FadeInRight, ReduceMotion } from 'react-native-reanimated';
 import { categoryName } from './categories';
 import { readWeeklyRecap } from './ledger';
 import { easeOut, feedback, PressFeedback } from './motion';
 import { dateFromKey, shiftDate } from './planning';
-import { amount, colors } from './presentation';
+import { amount } from './presentation';
 import { localDateKey, schoolDayIndex } from './schoolWeek';
-import { line, tint } from './TabiUI';
 import { SwipeArea } from './SwipeArea';
 
-const { ink, green, muted, white, paper, lime } = colors;
 const dateFormat = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric' });
 type Recap = Awaited<ReturnType<typeof readWeeklyRecap>>;
 const fromOlder = FadeInLeft.withInitialValues({ opacity: 0.85, transform: [{ translateX: -8 }] })
@@ -22,6 +22,7 @@ const fromNewer = FadeInRight.withInitialValues({ opacity: 0.85, transform: [{ t
   .duration(145).easing(easeOut).reduceMotion(ReduceMotion.System);
 
 export function WeeklyRecap({ date, onClose }: { date: Date; onClose: () => void }) {
+  const { colors, mode, styles } = useStyles();
   const [offset, setOffset] = useState(0);
   const [direction, setDirection] = useState<-1 | 0 | 1>(0);
   const [reports, setReports] = useState<Record<string, Recap>>({});
@@ -56,6 +57,7 @@ export function WeeklyRecap({ date, onClose }: { date: Date; onClose: () => void
     <Modal onRequestClose={onClose} navigationBarTranslucent statusBarTranslucent>
       <GestureHandlerRootView>
         <SafeAreaProvider>
+          <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
           <SafeAreaView style={styles.screen}>
             <SwipeArea next={offset < 0} onSwipe={changeWeek}>
               <View style={styles.header}>
@@ -68,7 +70,7 @@ export function WeeklyRecap({ date, onClose }: { date: Date; onClose: () => void
                 <View style={styles.navigator}>
                   <PressFeedback accessibilityRole="button" accessibilityLabel="Previous week"
                     onPress={() => changeWeek(-1)} surface={styles.arrow}>
-                    <Ionicons name="chevron-back" size={20} color={green} importantForAccessibility="no" />
+                    <Ionicons name="chevron-back" size={20} color={colors.accent} importantForAccessibility="no" />
                   </PressFeedback>
                   <View style={styles.range}>
                     <Text style={styles.weekLabel} accessibilityLiveRegion="polite">
@@ -79,7 +81,7 @@ export function WeeklyRecap({ date, onClose }: { date: Date; onClose: () => void
                   <PressFeedback accessibilityRole="button" accessibilityLabel="Next week"
                     accessibilityState={{ disabled: offset === 0 }} disabled={offset === 0}
                     onPress={() => changeWeek(1)} surface={styles.arrow}>
-                    <Ionicons name="chevron-forward" size={20} color={green} importantForAccessibility="no" />
+                    <Ionicons name="chevron-forward" size={20} color={colors.accent} importantForAccessibility="no" />
                   </PressFeedback>
                 </View>
               </View>
@@ -101,7 +103,7 @@ export function WeeklyRecap({ date, onClose }: { date: Date; onClose: () => void
                       }}>
                         <Text style={styles.doneLabel}>Couldn’t load this week · Try again</Text>
                       </PressFeedback>
-                    ) : <ActivityIndicator accessibilityLabel="Loading weekly recap" color={green} />}
+                    ) : <ActivityIndicator accessibilityLabel="Loading weekly recap" color={colors.accent} />}
                   </View>
                 )}
               </View>
@@ -114,6 +116,7 @@ export function WeeklyRecap({ date, onClose }: { date: Date; onClose: () => void
 }
 
 function RecapDetails({ recap }: { recap: Recap }) {
+  const { styles } = useStyles();
   return (
     <>
       <View style={styles.hero}>
@@ -156,6 +159,7 @@ function RecapDetails({ recap }: { recap: Recap }) {
 }
 
 function CategoryBar({ fraction }: { fraction: number }) {
+  const { styles } = useStyles();
   return (
     <View style={styles.track} importantForAccessibility="no-hide-descendants">
       <View style={[styles.bar, { width: `${fraction * 100}%` }]} />
@@ -164,6 +168,7 @@ function CategoryBar({ fraction }: { fraction: number }) {
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
+  const { styles } = useStyles();
   return (
     <View style={styles.stat}>
       <Text style={styles.label}>{label}</Text>
@@ -172,40 +177,40 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: paper },
+const useStyles = themedStyles((colors) => ({
+  screen: { flex: 1, backgroundColor: colors.background },
   header: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 22, paddingTop: 12, gap: 12 },
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  title: { color: ink, fontSize: 27, letterSpacing: -0.65, fontWeight: '700', flexShrink: 1 },
+  title: { color: colors.text, fontSize: 27, letterSpacing: -0.65, fontWeight: '700', flexShrink: 1 },
   done: { minHeight: 48, paddingHorizontal: 13, justifyContent: 'center' },
-  doneLabel: { color: green, fontSize: 15, fontWeight: '700' },
+  doneLabel: { color: colors.accent, fontSize: 15, fontWeight: '700' },
   navigator: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    borderWidth: StyleSheet.hairlineWidth, borderColor: line, borderRadius: 19,
-    backgroundColor: white, padding: 5, gap: 8 },
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, borderRadius: 19,
+    backgroundColor: colors.surface, padding: 5, gap: 8 },
   arrow: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14,
-    backgroundColor: tint },
+    backgroundColor: colors.tint },
   range: { flex: 1, alignItems: 'center', gap: 2, paddingVertical: 5 },
-  weekLabel: { color: ink, fontSize: 16, fontWeight: '700', textAlign: 'center' },
+  weekLabel: { color: colors.text, fontSize: 16, fontWeight: '700', textAlign: 'center' },
   body: { flex: 1 },
   scroller: { flex: 1 },
   content: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 22,
     paddingTop: 16, paddingBottom: 26 },
   report: { gap: 16 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  retry: { borderRadius: 14, backgroundColor: white, padding: 14 },
-  hero: { borderRadius: 23, backgroundColor: green, padding: 19, gap: 4 },
-  heroLabel: { color: '#DFECDC', fontSize: 14, fontWeight: '600' },
-  total: { color: white, fontSize: 43, letterSpacing: -1.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  heroNote: { color: lime, fontSize: 13 },
+  retry: { borderRadius: 14, backgroundColor: colors.surface, padding: 14 },
+  hero: { borderRadius: 23, backgroundColor: colors.hero, padding: 19, gap: 4 },
+  heroLabel: { color: colors.heroMuted, fontSize: 14, fontWeight: '600' },
+  total: { color: colors.onHero, fontSize: 43, letterSpacing: -1.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  heroNote: { color: colors.heroAccent, fontSize: 13 },
   section: { gap: 8 },
-  sectionTitle: { color: ink, fontSize: 20, fontWeight: '700' },
-  card: { backgroundColor: white, borderWidth: StyleSheet.hairlineWidth, borderColor: line,
+  sectionTitle: { color: colors.text, fontSize: 20, fontWeight: '700' },
+  card: { backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line,
     padding: 14, borderRadius: 17, gap: 12 },
   category: { gap: 6 },
   stat: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  label: { fontSize: 14, color: ink, flexShrink: 1 },
-  value: { fontSize: 14, color: ink, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  small: { color: muted, fontSize: 13, lineHeight: 18 },
-  track: { height: 6, borderRadius: 3, backgroundColor: tint, overflow: 'hidden' },
-  bar: { height: '100%', borderRadius: 3, backgroundColor: green },
-});
+  label: { fontSize: 14, color: colors.text, flexShrink: 1 },
+  value: { fontSize: 14, color: colors.text, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  small: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  track: { height: 6, borderRadius: 3, backgroundColor: colors.tint, overflow: 'hidden' },
+  bar: { height: '100%', borderRadius: 3, backgroundColor: colors.accent },
+}));

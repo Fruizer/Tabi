@@ -1,8 +1,8 @@
+import { themedStyles } from './theme';
 import { StyleSheet, Text, View } from 'react-native';
 import { ToolDialog } from './PlannerTools';
-import { amount, colors } from './presentation';
+import { amount } from './presentation';
 import type { SetAside } from './planning';
-import { line, tint } from './TabiUI';
 
 type Props = {
   balance: number;
@@ -16,6 +16,7 @@ type Props = {
 };
 
 export function BalanceBreakdown({ balance, freeToSpend, fare, fareToday, otherReserved, setAsides, gcash, onClose }: Props) {
+  const { styles } = useStyles();
   return (
     <ToolDialog title="Balance breakdown" onClose={onClose}>
       <View style={styles.section}>
@@ -62,6 +63,7 @@ export function BalanceBreakdown({ balance, freeToSpend, fare, fareToday, otherR
 }
 
 function AmountRow({ label, cents, detail = false }: { label: string; cents: number; detail?: boolean }) {
+  const { styles } = useStyles();
   return (
     <View style={styles.row}>
       <Text style={[styles.label, detail && styles.note]}>{label}</Text>
@@ -70,16 +72,16 @@ function AmountRow({ label, cents, detail = false }: { label: string; cents: num
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colors) => ({
   section: { paddingVertical: 5, gap: 9 },
-  deduction: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: line, paddingTop: 9, gap: 6 },
+  deduction: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingTop: 9, gap: 6 },
   details: { gap: 4, paddingLeft: 10 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
-  label: { flexShrink: 1, color: colors.ink, fontSize: 15, fontWeight: '700' },
-  value: { flexShrink: 0, color: colors.ink, fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  label: { flexShrink: 1, color: colors.text, fontSize: 15, fontWeight: '700' },
+  value: { flexShrink: 0, color: colors.text, fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
   note: { color: colors.muted, fontSize: 13, fontWeight: '500' },
-  total: { padding: 14, borderRadius: 15, backgroundColor: tint, gap: 2 },
-  totalLabel: { color: colors.green, fontSize: 14, fontWeight: '700' },
-  totalAmount: { color: colors.green, fontSize: 30, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  shortfall: { color: '#9D3025', fontSize: 13, fontWeight: '600' },
-});
+  total: { padding: 14, borderRadius: 15, backgroundColor: colors.tint, gap: 2 },
+  totalLabel: { color: colors.accent, fontSize: 14, fontWeight: '700' },
+  totalAmount: { color: colors.accent, fontSize: 30, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  shortfall: { color: colors.danger, fontSize: 13, fontWeight: '600' },
+}));

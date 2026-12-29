@@ -24,9 +24,11 @@ Install [Expo Go](https://expo.dev/go) on your phone. Connect the phone and comp
 | **Today** | See what’s free to spend and your daily pace. Log an expense, add baon, check your balance, preview a purchase, change today’s campus plan, or open your weekly recap. |
 | **Plan** | Manage allowance periods, school schedules and fares, upcoming school changes, reserves and ipon goals, and Cash and GCash. |
 | **History** | Review current and past allowance periods, see a weekly recap, and filter activity by category or date. |
-| **Settings** | Manage custom spending categories and backups. |
+| **Settings** | Choose a theme and appearance, manage custom spending categories, and save or restore backups. |
 
 ### Set up your allowance
+
+On a fresh install, Today guides you through setting your allowance and school days. You can skip the guide and configure them later.
 
 1. Tap **Set allowance** and enter your starting baon. Starting baon goes into your Cash pocket.
 2. In **Plan → Pamasahe**, pick your usual school days and set the total fare for each day, including the trip home. The schedule repeats weekly.
@@ -48,7 +50,7 @@ For example, ₱870 in your allowance with ₱320 reserved for fare and ₱100 s
 
 Tap a spending entry on Today or in History to edit its amount, date, or pocket, or to delete it. Backdating moves the expense to its allowance period and updates any affected carryover. **Weekly recap** shows spending by category, planned vs. paid fare, carryover, and no-spend check-ins. Planned fare uses your current timetable and saved exceptions.
 
-To move your data to another phone, open **Settings → Backup and restore** and export a JSON backup to a folder. On the other phone, choose that file to restore it. Confirming a restore replaces that phone’s Tabi records.
+To move your data to another phone, open **Settings → Backup and restore** and export a JSON backup to a folder. On the other phone, choose that file and review its date and expense count. Confirming a restore replaces that phone’s Tabi records.
 
 ## Project notes
 

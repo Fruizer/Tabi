@@ -2,15 +2,6 @@ import type { Activity } from './ledger';
 import { categoryName, expenseLabels } from './categories';
 import { pocketLabels } from './planning';
 
-export const colors = {
-  paper: '#F7F5ED',
-  ink: '#21342B',
-  muted: '#546359',
-  green: '#254638',
-  lime: '#E7EFAD',
-  white: '#FFFEF8',
-};
-
 export const activityLabels = { ...expenseLabels, baon: 'Extra baon', correction: 'Balance correction' };
 
 export function activityLabel(entry: Activity) {

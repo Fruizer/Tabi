@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   AccessibilityInfo, AppState, BackHandler, I18nManager, Modal, Platform, Pressable,
-  StyleSheet, Switch, Text, TextInput, View, type ViewProps,
+  Switch, Text, View, type ViewProps,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { NavigationBar } from 'expo-navigation-bar';
 import Animated, { useEvent, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import PagerView, { type PagerViewOnPageScrollEvent } from 'react-native-pager-view';
@@ -21,18 +22,18 @@ import { DialogBody } from './src/DialogBody';
 import { ExpenseEditor } from './src/ExpenseEditor';
 import { PlanView } from './src/PlanView';
 import { SettingsView } from './src/SettingsView';
+import { useSetupProgress } from './src/setupProgress';
 import { PocketPicker, TabBar, tabOrder, type Tab } from './src/TabiUI';
 import { SwipeArea } from './src/SwipeArea';
 import { TodayView } from './src/TodayView';
 import { fareReserve, localDateKey, previewPurchase, schoolDayIndex, schoolDays,
   type CampusOverride, type FareSchedule } from './src/schoolWeek';
-import { amount, colors, parseAmount } from './src/presentation';
+import { amount, parseAmount } from './src/presentation';
 import { PlannerTools, type PlannerTool } from './src/PlannerTools';
 import { pocketLabels, type Pocket } from './src/planning';
 import { WeeklyRecap } from './src/WeeklyRecap';
 import { dialogDuration, easeOut, feedback, PressFeedback } from './src/motion';
-
-const { paper, ink, muted, green, lime, white } = colors;
+import { ThemeProvider, ThemedTextInput as TextInput, themedStyles, useTheme } from './src/theme';
 
 const dayFormat = new Intl.DateTimeFormat('en-PH', {
   weekday: 'long', month: 'long', day: 'numeric',
@@ -43,10 +44,17 @@ type Form = 'expense' | 'allowance' | 'schedule' | 'quickAdd' | 'newAllowance' |
 const AnimatedPager = Animated.createAnimatedComponent(PagerView);
 
 export default function App() {
+  return <ThemeProvider><TabiShell /></ThemeProvider>;
+}
+
+function TabiShell() {
+  const { colors, mode } = useTheme();
+  const iconStyle = mode === 'dark' ? 'light' : 'dark';
   return (
-    <GestureHandlerRootView>
-      <SafeAreaProvider>
-        <StatusBar style="dark" />
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.background }}>
+      <SafeAreaProvider style={{ backgroundColor: colors.background }}>
+        <StatusBar style={iconStyle} />
+        {Platform.OS === 'android' && <NavigationBar style={iconStyle} />}
         <Tabi />
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -63,9 +71,11 @@ function pageAccessibility(active: boolean): Pick<ViewProps,
 }
 
 function Tabi() {
+  const { colors, styles } = useStyles();
   const [today, setToday] = useState<Today | null>(null);
   const [date, setDate] = useState(() => new Date());
   const [loading, setLoading] = useState(true);
+  const setup = useSetupProgress(today, loading);
   const [form, setForm] = useState<Form | null>(null);
   const [draft, setDraft] = useState('');
   const [expenseKind, setExpenseKind] = useState<ExpenseKind | null>(null);
@@ -438,6 +448,39 @@ function Tabi() {
     if (next) goToTab(next);
   }, [goToTab, tabPosition]);
 
+  const formActions = (
+    <>
+      {form === 'expense' && formError !== '' && (
+        <Text accessibilityLiveRegion="polite" style={styles.error}>{formError}</Text>
+      )}
+      <View style={styles.dialogActions}>
+        <PressFeedback
+          accessibilityRole="button"
+          disabled={saving}
+          onPress={dismiss}
+          surface={styles.secondaryButton}
+        >
+          <Text style={styles.primaryLabel}>{form === 'preview' ? 'Done' : form === 'quickAdd' ? 'Back' : 'Cancel'}</Text>
+        </PressFeedback>
+        {form !== 'preview' && (
+          <PressFeedback
+            accessibilityRole="button"
+            disabled={saving || (form === 'expense' && expenseKind === null)
+              || (form === 'balanceCheck' && (difference === null || difference === 0))}
+            onPress={() => void save()}
+            surface={[styles.primary, styles.saveButton]}
+          >
+            <Text style={styles.saveLabel}>
+              {saving ? 'Saving…' : form === 'newAllowance' ? 'Start allowance'
+                : form === 'balanceCheck' ? 'Save correction'
+                : form === 'expense' ? 'Log expense' : 'Save'}
+            </Text>
+          </PressFeedback>
+        )}
+      </View>
+    </>
+  );
+
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.content}>
@@ -487,6 +530,9 @@ function Tabi() {
                 onBreakdown={() => setBreakdownOpen(true)}
                 onEdit={setEditingExpense}
                 onSetup={() => showAmountForm('allowance')}
+                setupStep={setup.step}
+                onSetupFare={() => showAmountForm('schedule')}
+                onSkipSetup={setup.skip}
                 onRetry={() => void refresh()}
                 onNoSpend={(checked) => void write(() => setNoSpend(new Date(), checked),
                   () => setQuickNotice({ message: 'Couldn’t update today’s check-in.' }))}
@@ -557,7 +603,8 @@ function Tabi() {
         transparent
         visible={form !== null}
       >
-        <DialogBody bounces={false} layout={styles.modalLayout} card={styles.dialog}>
+        <DialogBody bounces={false} layout={styles.modalLayout} card={styles.dialog}
+          footer={form === 'expense' ? formActions : undefined}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>
             {form && formTitles[form]}
           </Text>
@@ -684,7 +731,6 @@ function Tabi() {
                           setFormError('');
                         }}
                         placeholder="0.00"
-                        placeholderTextColor={muted}
                         selectTextOnFocus
                         style={styles.input}
                         value={quickDraft[kind] ?? ''}
@@ -708,7 +754,6 @@ function Tabi() {
                     }}
                     onSubmitEditing={() => void save()}
                     placeholder="0.00"
-                    placeholderTextColor={muted}
                     returnKeyType="done"
                     selectTextOnFocus
                     style={styles.input}
@@ -740,7 +785,6 @@ function Tabi() {
                             keyboardType="decimal-pad"
                             editable={!saving}
                             maxLength={10}
-                            placeholderTextColor={muted}
                             placeholder={draft || 'Usual fare'}
                             style={[styles.input, styles.dailyInput]}
                             value={dayFareDraft[index] ?? ''}
@@ -807,37 +851,15 @@ function Tabi() {
                     disabled={saving}
                     onValueChange={setCarryBalance}
                     value={carryBalance}
+                    trackColor={{ false: colors.outline, true: colors.primary }}
+                    thumbColor={carryBalance ? colors.onPrimary : colors.surface}
                   />
                 </View>
               )}
-              {formError !== '' && (
+              {form !== 'expense' && formError !== '' && (
                 <Text accessibilityLiveRegion="polite" style={styles.error}>{formError}</Text>
               )}
-              <View style={styles.dialogActions}>
-                <PressFeedback
-                  accessibilityRole="button"
-                  disabled={saving}
-                  onPress={dismiss}
-                  surface={styles.secondaryButton}
-                >
-                  <Text style={styles.primaryLabel}>{form === 'preview' ? 'Done' : form === 'quickAdd' ? 'Back' : 'Cancel'}</Text>
-                </PressFeedback>
-                {form !== 'preview' && (
-                  <PressFeedback
-                    accessibilityRole="button"
-                    disabled={saving || (form === 'expense' && expenseKind === null)
-                      || (form === 'balanceCheck' && (difference === null || difference === 0))}
-                    onPress={() => void save()}
-                    surface={[styles.primary, styles.saveButton]}
-                  >
-                    <Text style={styles.primaryLabel}>
-                      {saving ? 'Saving…' : form === 'newAllowance' ? 'Start allowance'
-                        : form === 'balanceCheck' ? 'Save correction'
-                        : form === 'expense' ? 'Log expense' : 'Save'}
-                    </Text>
-                  </PressFeedback>
-                )}
-              </View>
+              {form !== 'expense' && formActions}
             </>
           )}
         </DialogBody>
@@ -876,53 +898,54 @@ function Tabi() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: paper },
+const useStyles = themedStyles((colors) => ({
+  screen: { flex: 1, backgroundColor: colors.background },
   content: { flex: 1 },
-  secondary: { color: muted, fontSize: 15 },
-  primary: { minHeight: 56, backgroundColor: lime, borderRadius: 18,
+  secondary: { color: colors.muted, fontSize: 15 },
+  primary: { minHeight: 56, backgroundColor: colors.primary, borderRadius: 18,
     alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
-  primaryLabel: { color: ink, fontSize: 16, fontWeight: '700', textAlign: 'center' },
+  primaryLabel: { color: colors.text, fontSize: 16, fontWeight: '700', textAlign: 'center' },
+  saveLabel: { color: colors.onPrimary, fontSize: 16, fontWeight: '700', textAlign: 'center' },
   quickField: { gap: 6 },
   pressed: { opacity: 0.8 },
-  sectionTitle: { color: ink, fontSize: 21, fontWeight: '700' },
+  sectionTitle: { color: colors.text, fontSize: 21, fontWeight: '700' },
   modalLayout: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 22 },
-  dialog: { width: '100%', maxWidth: 400, backgroundColor: white, borderRadius: 24, padding: 22, gap: 8 },
+  dialog: { width: '100%', maxWidth: 400, backgroundColor: colors.surface, borderRadius: 24, padding: 22, gap: 8 },
   expenseChoices: { gap: 8, marginTop: 8 },
   expenseChoice: { minHeight: 48, justifyContent: 'center', borderRadius: 12,
-    paddingHorizontal: 14, backgroundColor: '#E7EEE3' },
-  choiceLabel: { color: ink, fontSize: 16, fontWeight: '600' },
+    paddingHorizontal: 14, backgroundColor: colors.tint },
+  choiceLabel: { color: colors.text, fontSize: 16, fontWeight: '600' },
   categoryHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
-  categoryHeading: { color: ink, fontSize: 14, fontWeight: '600' },
+  categoryHeading: { color: colors.text, fontSize: 14, fontWeight: '600' },
   categoryToggle: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 3 },
   categories: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   category: { flexBasis: '31%', minHeight: 48, justifyContent: 'center', alignItems: 'center',
-    padding: 5, borderRadius: 12, backgroundColor: '#E7EEE3' },
-  categorySelected: { backgroundColor: green },
-  categoryLabel: { color: ink, fontSize: 14, fontWeight: '600', textAlign: 'center' },
-  categoryPrice: { color: muted, fontSize: 12, fontVariant: ['tabular-nums'] },
+    padding: 5, borderRadius: 12, backgroundColor: colors.tint },
+  categorySelected: { backgroundColor: colors.selected },
+  categoryLabel: { color: colors.text, fontSize: 14, fontWeight: '600', textAlign: 'center' },
+  categoryPrice: { color: colors.muted, fontSize: 12, fontVariant: ['tabular-nums'] },
   usualButton: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 3 },
-  usualLabel: { color: green, fontSize: 14, fontWeight: '600' },
+  usualLabel: { color: colors.accent, fontSize: 14, fontWeight: '600' },
   dailyFare: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  dailyLabel: { color: ink, flex: 1, fontSize: 15 },
+  dailyLabel: { color: colors.text, flex: 1, fontSize: 15 },
   dailyInput: { minHeight: 48, width: 110, fontSize: 17 },
-  result: { backgroundColor: '#E7EEE3', borderRadius: 14, padding: 13, gap: 5, marginTop: 4 },
-  resultAmount: { color: ink, fontSize: 30, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  result: { backgroundColor: colors.tint, borderRadius: 14, padding: 13, gap: 5, marginTop: 4 },
+  resultAmount: { color: colors.text, fontSize: 30, fontWeight: '700', fontVariant: ['tabular-nums'] },
   carryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     minHeight: 48, gap: 12, paddingVertical: 4 },
-  carryLabel: { color: ink, fontSize: 15, fontWeight: '600', flexShrink: 1 },
+  carryLabel: { color: colors.text, fontSize: 15, fontWeight: '600', flexShrink: 1 },
   weekEditor: { gap: 8 },
   dayGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  day: { flexBasis: '22%', minHeight: 50, borderRadius: 12, backgroundColor: paper,
-    borderWidth: 1, borderColor: '#D9DED2', alignItems: 'center', justifyContent: 'center', padding: 4 },
-  selectedDay: { backgroundColor: green, borderColor: green },
-  dayLabel: { color: ink, fontSize: 14, fontWeight: '600' },
-  selectedDayLabel: { color: white },
-  inputLabel: { color: ink, fontSize: 14, fontWeight: '600', marginTop: 10 },
-  input: { minHeight: 58, borderRadius: 13, borderWidth: 1, borderColor: '#9AAE9B',
-    backgroundColor: paper, color: ink, fontSize: 25, paddingHorizontal: 14, paddingVertical: 10 },
-  error: { color: '#9D3025', fontSize: 13 },
+  day: { flexBasis: '22%', minHeight: 50, borderRadius: 12, backgroundColor: colors.background,
+    borderWidth: 1, borderColor: colors.outline, alignItems: 'center', justifyContent: 'center', padding: 4 },
+  selectedDay: { backgroundColor: colors.selected, borderColor: colors.selected },
+  dayLabel: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  selectedDayLabel: { color: colors.onSelected },
+  inputLabel: { color: colors.text, fontSize: 14, fontWeight: '600', marginTop: 10 },
+  input: { minHeight: 58, borderRadius: 13, borderWidth: 1, borderColor: colors.outline,
+    backgroundColor: colors.background, color: colors.text, fontSize: 25, paddingHorizontal: 14, paddingVertical: 10 },
+  error: { color: colors.danger, fontSize: 13 },
   dialogActions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   secondaryButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
   saveButton: { minWidth: 90, minHeight: 48, marginTop: 0 },
-});
+}));

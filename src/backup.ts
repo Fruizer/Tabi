@@ -22,11 +22,16 @@ const tables = {
 
 type Table = keyof typeof tables;
 type Value = string | number | null;
-type Backup = { format: 'tabi'; version: 1; data: Record<Table, Value[][]> };
+type Backup = { format: 'tabi'; version: 1; createdAt?: number; data: Record<Table, Value[][]> };
 
 const names = Object.keys(tables) as Table[];
 const textColumns = new Set(['kind', 'date_key', 'paid_on', 'next_baon_on', 'onsite_days',
   'day_fares', 'mode', 'pocket', 'name', 'reason']);
+
+function backupDate(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 8.64e15
+    ? value : undefined;
+}
 
 function validate(column: string, value: unknown): boolean {
   if (value === null) return ['next_baon_on', 'closed_at', 'target_cents', 'fare_cents', 'reason'].includes(column);
@@ -66,7 +71,8 @@ export function parseBackup(contents: string): Backup {
         throw new Error();
       }
     }
-    return { format: 'tabi', version: 1, data: data as Backup['data'] };
+    const createdAt = 'createdAt' in file ? backupDate(file.createdAt) : undefined;
+    return { format: 'tabi', version: 1, createdAt, data: data as Backup['data'] };
   } catch {
     throw new Error('Choose a valid Tabi backup file.');
   }
@@ -82,21 +88,25 @@ export async function exportBackup(toFolder: boolean) {
       data[table] = rows.map((row) => columns.map((column) => row[column]));
     }
   });
-  const name = `tabi-backup-${Date.now()}.json`;
+  const createdAt = Date.now();
+  const name = `tabi-backup-${createdAt}.json`;
   if (!toFolder && !await Sharing.isAvailableAsync()) throw new Error('File sharing is unavailable on this device.');
   const file = toFolder
     ? (await Directory.pickDirectoryAsync()).createFile(name, 'application/json')
     : new File(Paths.cache, name);
-  file.write(JSON.stringify({ format: 'tabi', version: 1, data } satisfies Backup));
+  file.write(JSON.stringify({ format: 'tabi', version: 1, createdAt, data } satisfies Backup));
   if (!toFolder) await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Save Tabi backup' });
 }
 
 export async function chooseBackup() {
   const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
   if (result.canceled) return null;
-  const file = new File(result.assets[0].uri);
+  const [asset] = result.assets;
+  const file = new File(asset.uri);
   if (file.size > 20 * 1024 * 1024) throw new Error('This backup file is too large.');
-  return parseBackup(await file.text());
+  const backup = parseBackup(await file.text());
+  const previousTimestamp = /^tabi-backup-(\d+)\.json$/.exec(asset.name)?.[1];
+  return { ...backup, createdAt: backup.createdAt ?? backupDate(Number(previousTimestamp)) };
 }
 
 export async function restoreBackup(backup: Backup) {

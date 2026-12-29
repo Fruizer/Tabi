@@ -1,5 +1,6 @@
+import { themedStyles } from './theme';
 import { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming,
@@ -7,7 +8,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import type { Expense } from './ledger';
 import { easeOut, noticeIn, noticeOut } from './motion';
-import { amount, colors } from './presentation';
+import { amount } from './presentation';
 
 export type Notice = { message: string; expense?: Expense };
 
@@ -17,6 +18,7 @@ export function ActivityNotice({ notice, saving, onUndo, onDismiss }: {
   onUndo: (expense: Expense) => void;
   onDismiss: (notice: Notice) => void;
 }) {
+  const { styles } = useStyles();
   const { width } = useWindowDimensions();
   const reduced = useReducedMotion();
   const offset = useSharedValue(0);
@@ -92,13 +94,13 @@ export function ActivityNotice({ notice, saving, onUndo, onDismiss }: {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colors) => ({
   container: { position: 'absolute', left: 0, right: 0, bottom: 8, alignItems: 'center', paddingHorizontal: 14 },
-  notice: { width: '100%', maxWidth: 496, backgroundColor: colors.green, borderRadius: 16,
+  notice: { width: '100%', maxWidth: 496, backgroundColor: colors.hero, borderRadius: 16,
     flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 2 },
-  message: { color: colors.white, fontSize: 14, fontWeight: '600', paddingVertical: 8, flex: 1 },
+  message: { color: colors.onHero, fontSize: 14, fontWeight: '600', paddingVertical: 8, flex: 1 },
   button: { minWidth: 44, minHeight: 48, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center' },
   pressed: { opacity: 0.8 },
-  undo: { color: colors.lime, fontSize: 15, fontWeight: '700' },
-  close: { color: colors.white, fontSize: 22 },
-});
+  undo: { color: colors.heroAccent, fontSize: 15, fontWeight: '700' },
+  close: { color: colors.onHero, fontSize: 22 },
+}));

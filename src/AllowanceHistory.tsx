@@ -1,3 +1,4 @@
+import { themedStyles } from './theme';
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -5,13 +6,12 @@ import {
   allowanceBalance, readAllowanceHistory, readPeriodActivity,
   type Activity, type AllowancePeriod, type Expense,
 } from './ledger';
-import { amount, colors } from './presentation';
-import { ActivityRow, line, PageHeading } from './TabiUI';
+import { amount } from './presentation';
+import { ActivityRow, PageHeading } from './TabiUI';
 import type { Category, ExpenseKind } from './categories';
 import { localDateKey } from './schoolWeek';
 import { Action, DateField, ToolDialog } from './PlannerTools';
 
-const { paper, ink, muted, green, white } = colors;
 const periodDate = new Intl.DateTimeFormat('en-PH', {
   month: 'short', day: 'numeric', year: 'numeric',
 });
@@ -33,6 +33,7 @@ type Props = {
 };
 
 export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revision, categories, onRecap }: Props) {
+  const { colors, styles } = useStyles();
   const [periods, setPeriods] = useState<AllowancePeriod[] | null>(null);
   const [entries, setEntries] = useState<Activity[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -99,14 +100,14 @@ export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revi
       <View style={styles.header}>
         {periodId !== null && (
             <Pressable accessibilityRole="button" style={styles.back} onPress={() => onSelectPeriod(null)}>
-              <Ionicons name="chevron-back" color={green} size={18} importantForAccessibility="no" />
+              <Ionicons name="chevron-back" color={colors.accent} size={18} importantForAccessibility="no" />
               <Text style={styles.controlLabel}>History</Text>
             </Pressable>
         )}
         <PageHeading title={periodId === null ? 'History' : 'Allowance details'} />
         <Pressable accessibilityRole="button" style={styles.back}
           onPress={periodId === null ? onRecap : () => setShowFilters(true)}>
-          <Ionicons name={periodId === null ? 'bar-chart-outline' : 'filter-outline'} color={green} size={18}
+          <Ionicons name={periodId === null ? 'bar-chart-outline' : 'filter-outline'} color={colors.accent} size={18}
             importantForAccessibility="no" />
           <Text style={styles.controlLabel}>
             {periodId === null ? 'Weekly recap' : `Filter activity${filterCount ? ` (${filterCount})` : ''}`}
@@ -145,7 +146,7 @@ export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revi
                       <Text style={styles.secondary}>{periodLabel(item)}</Text>
                     </View>
                     <Text style={styles.value}>{amount(allowanceBalance(item))}</Text>
-                    <Ionicons name="chevron-forward" color={muted} size={16} importantForAccessibility="no" />
+                    <Ionicons name="chevron-forward" color={colors.muted} size={16} importantForAccessibility="no" />
                   </Pressable>
                 )}
               />
@@ -167,6 +168,7 @@ export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revi
 }
 
 function PeriodSummary({ period }: { period: AllowancePeriod }) {
+  const { styles } = useStyles();
   const figures = [
     ['Starting baon', period.startingCents],
     ['Carried over', period.carriedCents],
@@ -189,28 +191,28 @@ function PeriodSummary({ period }: { period: AllowancePeriod }) {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: paper },
+const useStyles = themedStyles((colors) => ({
+  screen: { flex: 1, backgroundColor: colors.background },
   header: { width: '100%', maxWidth: 540, alignSelf: 'center', paddingHorizontal: 22,
     paddingTop: 21, paddingBottom: 14 },
   back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, gap: 4 },
   control: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 12 },
-  controlLabel: { color: green, fontSize: 15, fontWeight: '700' },
+  controlLabel: { color: colors.accent, fontSize: 15, fontWeight: '700' },
   list: { width: '100%', maxWidth: 540, alignSelf: 'center', paddingHorizontal: 22, paddingBottom: 24, gap: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', backgroundColor: white, borderRadius: 16,
+  row: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: 16,
     paddingHorizontal: 14, paddingVertical: 13, gap: 8,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: line },
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   rowText: { flex: 1, gap: 4 },
-  rowTitle: { color: ink, fontSize: 15, fontWeight: '600' },
-  secondary: { color: muted, fontSize: 14 },
-  value: { color: ink, fontSize: 15, fontWeight: '700', flexShrink: 1, textAlign: 'right',
+  rowTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  secondary: { color: colors.muted, fontSize: 14 },
+  value: { color: colors.text, fontSize: 15, fontWeight: '700', flexShrink: 1, textAlign: 'right',
     fontVariant: ['tabular-nums'] },
-  activityRow: { backgroundColor: white, borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: line },
+  activityRow: { backgroundColor: colors.surface, borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   pressed: { opacity: 0.75 },
   summary: { gap: 10, paddingVertical: 8 },
   summaryRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
-  activityTitle: { color: ink, fontSize: 20, fontWeight: '700', marginTop: 10 },
+  activityTitle: { color: colors.text, fontSize: 20, fontWeight: '700', marginTop: 10 },
   state: { alignItems: 'center', marginTop: 22 },
-  stateText: { color: muted, textAlign: 'center', padding: 14 },
-});
+  stateText: { color: colors.muted, textAlign: 'center', padding: 14 },
+}));

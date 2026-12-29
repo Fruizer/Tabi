@@ -3,13 +3,37 @@
     "name": "Tabi",
     "slug": "tabi",
     "version": "0.1.0",
-    "userInterfaceStyle": "light",
+    "icon": "./assets/tabi-icon.png",
+    "userInterfaceStyle": "automatic",
     "android": {
-      "package": "com.lorenzoflores.tabi"
+      "package": "com.lorenzoflores.tabi",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/tabi-adaptive-foreground.png",
+        "backgroundColor": "#254638"
+      }
     },
     "plugins": [
       "expo-sqlite",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-navigation-bar",
+        {
+          "enforceContrast": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F7F5ED",
+          "image": "./assets/tabi-mark.png",
+          "imageWidth": 112,
+          "dark": {
+            "backgroundColor": "#121B16",
+            "image": "./assets/tabi-mark.png"
+          }
+        }
+      ]
     ]
   }
 }

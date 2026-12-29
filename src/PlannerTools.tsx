@@ -1,20 +1,22 @@
+import { themedStyles, ThemedTextInput as TextInput } from './theme';
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import {
-  Alert, Keyboard, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View,
+  Keyboard, Modal, Platform, Pressable, Text, View,
 } from 'react-native';
 import type { Today } from './ledger';
 import { addCustomCategory, allowanceBalance, releaseSetAside, saveSetAside,
   setNextBaon, setSchoolException, transferPocket } from './ledger';
 import { chooseBackup, exportBackup, restoreBackup } from './backup';
 import { dateFromKey, pocketLabels, shiftDate, type Pocket, type SchoolException, type SetAsideKind } from './planning';
-import { amount, colors, parseAmount } from './presentation';
+import { amount, parseAmount } from './presentation';
 import { localDateKey } from './schoolWeek';
 import { feedback, PressFeedback } from './motion';
 import { TabiCalendar } from './TabiCalendar';
 import { DialogBody } from './DialogBody';
+import { ConfirmPanel } from './ConfirmPanel';
 
-const { ink, muted, green, lime, white, paper } = colors;
 const friendlyDate = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
+const backupDate = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' });
 
 export const plannerTitles = {
   pace: 'Next baon date',
@@ -70,17 +72,19 @@ export function DateField({ value, onChange, label, minimum, maximum }: {
 export function Action({ label, onPress, primary = false, disabled = false }: {
   label: string; onPress: () => void; primary?: boolean; disabled?: boolean;
 }) {
+  const { styles } = useStyles();
   return (
     <PressFeedback accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
       onPress={onPress} surface={[styles.action, primary && styles.primary]}>
-      <Text style={styles.actionText}>{label}</Text>
+      <Text style={[styles.actionText, primary && styles.primaryText]}>{label}</Text>
     </PressFeedback>
   );
 }
 
 export function ToolDialog({ title, onClose, children }: {
-  title: string; onClose: () => void; children: ReactNode;
+  title?: string; onClose: () => void; children: ReactNode;
 }) {
+  const { styles } = useStyles();
   const [calendar, setCalendar] = useState<CalendarRequest | null>(null);
   function cancelDate() {
     setCalendar(null);
@@ -96,12 +100,14 @@ export function ToolDialog({ title, onClose, children }: {
             }} />
         ) : (
           <CalendarContext.Provider value={setCalendar}>
-            <View style={styles.header}>
-              <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-              <Pressable accessibilityRole="button" onPress={onClose} style={styles.close}>
-                <Text style={styles.actionText}>Done</Text>
-              </Pressable>
-            </View>
+            {title && (
+              <View style={styles.header}>
+                <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+                <Pressable accessibilityRole="button" onPress={onClose} style={styles.close}>
+                  <Text style={styles.actionText}>Done</Text>
+                </Pressable>
+              </View>
+            )}
             {children}
           </CalendarContext.Provider>
         )}
@@ -113,6 +119,7 @@ export function ToolDialog({ title, onClose, children }: {
 function Field({ label, value, onChange, money = false, maxLength }: {
   label: string; value: string; onChange: (value: string) => void; money?: boolean; maxLength?: number;
 }) {
+  const { styles } = useStyles();
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -124,9 +131,11 @@ function Field({ label, value, onChange, money = false, maxLength }: {
 }
 
 export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored }: Props) {
+  const { styles } = useStyles();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [message, setMessage] = useState('');
+  const [restoreRequest, setRestoreRequest] = useState<Awaited<ReturnType<typeof chooseBackup>>>(null);
   const [paceDate, setPaceDate] = useState(today.period?.nextBaonOn ?? null);
   const [name, setName] = useState('');
   const [money, setMoney] = useState('');
@@ -197,22 +206,42 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
   async function importFile() {
     await run(async () => {
       const backup = await chooseBackup();
-      if (!backup) return;
-      Alert.alert('Restore this backup?', 'This replaces the records currently on this phone.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Restore', style: 'destructive', onPress: () => void run(async () => {
-          await restoreBackup(backup);
-          onRestored();
-        }, 'Backup restored.', false) },
-      ], { cancelable: true });
+      if (backup) setRestoreRequest(backup);
     }, '', false);
+  }
+
+  function close() {
+    if (lock.current) return;
+    if (restoreRequest) {
+      setMessage('');
+      setRestoreRequest(null);
+    } else {
+      onClose();
+    }
+  }
+
+  if (restoreRequest) {
+    const expenses = restoreRequest.data.lunches.length + restoreRequest.data.fare_payments.length;
+    const saved = restoreRequest.createdAt === undefined
+      ? 'Backup date unavailable' : `Saved ${backupDate.format(restoreRequest.createdAt)}`;
+    return (
+      <ToolDialog onClose={close}>
+        <ConfirmPanel title="Restore this backup?" description="This replaces the records currently on this phone."
+          details={`${saved} · ${expenses} ${expenses === 1 ? 'expense' : 'expenses'}`}
+          icon="cloud-download-outline" cancelLabel="Cancel" confirmLabel="Restore" busyLabel="Restoring…"
+          busy={busy} error={message} onCancel={close} onConfirm={() => void run(async () => {
+            await restoreBackup(restoreRequest);
+            onRestored();
+          }, 'Backup restored.', false)} />
+      </ToolDialog>
+    );
   }
 
   const period = today.period;
   const gcash = period?.gcashCents ?? 0;
   const cash = period ? allowanceBalance(period) - gcash : 0;
   return (
-    <ToolDialog title={plannerTitles[tool]} onClose={() => { if (!lock.current) onClose(); }}>
+    <ToolDialog title={plannerTitles[tool]} onClose={close}>
       {tool === 'pace' && (
         <>
           <Text style={styles.secondary}>Pick the day you expect more baon. Today will show a suggested amount to spend per day until then.</Text>
@@ -354,22 +383,23 @@ function exceptionLabel(mode: SchoolException['mode']) {
   return mode === 'keep' ? 'No campus · keep fare' : 'No campus · release fare';
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colors) => ({
   layout: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
-  dialog: { width: '100%', maxWidth: 440, backgroundColor: white, borderRadius: 24, padding: 20, gap: 10 },
+  dialog: { width: '100%', maxWidth: 440, backgroundColor: colors.surface, borderRadius: 24, padding: 20, gap: 10 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  title: { color: ink, fontSize: 23, fontWeight: '700', flexShrink: 1 },
+  title: { color: colors.text, fontSize: 23, fontWeight: '700', flexShrink: 1 },
   close: { minHeight: 44, justifyContent: 'center', paddingLeft: 8 },
   action: { minHeight: 46, paddingVertical: 8, paddingHorizontal: 11, justifyContent: 'center',
-    borderRadius: 11, backgroundColor: '#E7EEE3', flexShrink: 1 },
-  actionText: { color: green, fontSize: 15, fontWeight: '600' },
-  primary: { backgroundColor: lime },
+    borderRadius: 11, backgroundColor: colors.tint, flexShrink: 1 },
+  actionText: { color: colors.accent, fontSize: 15, fontWeight: '600' },
+  primary: { backgroundColor: colors.primary },
+  primaryText: { color: colors.onPrimary },
   field: { gap: 4 },
-  label: { color: ink, fontSize: 14, fontWeight: '600' },
-  input: { color: ink, fontSize: 17, minHeight: 48, paddingHorizontal: 12, borderRadius: 11,
-    borderWidth: 1, borderColor: '#A6B3A4', backgroundColor: paper },
+  label: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  input: { color: colors.text, fontSize: 17, minHeight: 48, paddingHorizontal: 12, borderRadius: 11,
+    borderWidth: 1, borderColor: colors.outline, backgroundColor: colors.background },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  metric: { color: ink, fontSize: 18, fontWeight: '700' },
-  secondary: { color: muted, fontSize: 14, lineHeight: 19 },
-  message: { color: green, fontSize: 14, fontWeight: '600' },
-});
+  metric: { color: colors.text, fontSize: 18, fontWeight: '700' },
+  secondary: { color: colors.muted, fontSize: 14, lineHeight: 19 },
+  message: { color: colors.accent, fontSize: 14, fontWeight: '600' },
+}));

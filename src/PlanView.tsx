@@ -1,13 +1,13 @@
+import { themedStyles } from './theme';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Today } from './ledger';
 import { dateFromKey } from './planning';
 import { localDateKey, schoolDays } from './schoolWeek';
-import { amount, colors } from './presentation';
-import { line, PageHeading, tint } from './TabiUI';
+import { amount } from './presentation';
+import { PageHeading } from './TabiUI';
 import type { PlannerTool } from './PlannerTools';
 
-const { white, ink, muted, green } = colors;
 export type PlanAction = 'allowance' | 'newAllowance' | 'topUp' | 'schedule' | 'noCampus';
 
 type Props = {
@@ -21,6 +21,7 @@ type Props = {
 };
 
 export function PlanView({ today, balance, reservedToday, date, disabled, onAction, onTool }: Props) {
+  const { colors, styles } = useStyles();
   const period = today?.period;
   const schedule = today?.fareSchedule;
   const onsite = schoolDays.filter((_, index) => schedule?.onsiteDays.includes(index))
@@ -37,7 +38,7 @@ export function PlanView({ today, balance, reservedToday, date, disabled, onActi
           <Text style={styles.actionLabel}>{label}</Text>
           {detail && <Text style={styles.actionDetail}>{detail}</Text>}
         </View>
-        <Ionicons name="chevron-forward" color={muted} size={16} importantForAccessibility="no" />
+        <Ionicons name="chevron-forward" color={colors.muted} size={16} importantForAccessibility="no" />
       </Pressable>
     );
   }
@@ -49,13 +50,13 @@ export function PlanView({ today, balance, reservedToday, date, disabled, onActi
         onPress={() => onTool(key)}
         style={({ pressed }) => [styles.action, divided && styles.divided, pressed && styles.pressed]}>
         <View style={styles.actionIcon}>
-          <Ionicons name={icon} size={18} color={green} importantForAccessibility="no" />
+          <Ionicons name={icon} size={18} color={colors.accent} importantForAccessibility="no" />
         </View>
         <View style={styles.actionCopy}>
           <Text style={styles.actionLabel}>{label}</Text>
           <Text style={styles.actionDetail}>{detail}</Text>
         </View>
-        <Ionicons name="chevron-forward" color={muted} size={16} importantForAccessibility="no" />
+        <Ionicons name="chevron-forward" color={colors.muted} size={16} importantForAccessibility="no" />
       </Pressable>
     );
   }
@@ -115,25 +116,25 @@ export function PlanView({ today, balance, reservedToday, date, disabled, onActi
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colors) => ({
   scroll: { flex: 1 },
   page: { width: '100%', maxWidth: 540, alignSelf: 'center', paddingHorizontal: 22,
     paddingTop: 21, paddingBottom: 26, gap: 21 },
   section: { gap: 9 },
-  heading: { color: ink, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 },
-  group: { backgroundColor: white, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth, borderColor: line },
+  heading: { color: colors.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 },
+  group: { backgroundColor: colors.surface, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   summary: { padding: 15, gap: 4 },
-  balance: { color: ink, fontSize: 25, fontWeight: '700', letterSpacing: -0.5,
+  balance: { color: colors.text, fontSize: 25, fontWeight: '700', letterSpacing: -0.5,
     fontVariant: ['tabular-nums'] },
-  summaryTitle: { color: ink, fontSize: 16, fontWeight: '700' },
-  secondary: { color: muted, fontSize: 14, lineHeight: 20 },
+  summaryTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  secondary: { color: colors.muted, fontSize: 14, lineHeight: 20 },
   action: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     minHeight: 49, paddingHorizontal: 15, paddingVertical: 10, gap: 12 },
-  actionLabel: { color: green, fontSize: 15, fontWeight: '600', flexShrink: 1 },
+  actionLabel: { color: colors.accent, fontSize: 15, fontWeight: '600', flexShrink: 1 },
   actionCopy: { flex: 1, gap: 3 },
-  actionDetail: { color: muted, fontSize: 13, lineHeight: 18 },
-  actionIcon: { width: 34, height: 34, backgroundColor: tint, borderRadius: 10,
+  actionDetail: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  actionIcon: { width: 34, height: 34, backgroundColor: colors.tint, borderRadius: 10,
     alignItems: 'center', justifyContent: 'center' },
-  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: line },
+  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   pressed: { opacity: 0.7 },
-});
+}));

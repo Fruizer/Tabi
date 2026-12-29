@@ -1,7 +1,7 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { themedStyles } from './theme';
+import { Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { PressFeedback } from './motion';
-import { colors } from './presentation';
 
 type Props = {
   title: string;
@@ -20,10 +20,11 @@ type Props = {
 export function ConfirmPanel({
   title, description, details, icon, cancelLabel, confirmLabel, busyLabel, busy, error, onCancel, onConfirm,
 }: Props) {
+  const { colors, styles } = useStyles();
   return (
     <View style={styles.panel}>
       <View style={styles.icon}>
-        <Ionicons name={icon} size={23} color="#9B372B" importantForAccessibility="no" />
+        <Ionicons name={icon} size={23} color={colors.danger} importantForAccessibility="no" />
       </View>
       <Text accessibilityRole="header" style={styles.title}>{title}</Text>
       {details && <Text style={styles.details}>{details}</Text>}
@@ -43,19 +44,19 @@ export function ConfirmPanel({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles((colors) => ({
   panel: { gap: 9 },
   icon: { width: 47, height: 47, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#F6E7E2', marginBottom: 3 },
-  title: { color: colors.ink, fontSize: 23, fontWeight: '700' },
-  details: { color: colors.ink, fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
+    backgroundColor: colors.dangerTint, marginBottom: 3 },
+  title: { color: colors.text, fontSize: 23, fontWeight: '700' },
+  details: { color: colors.text, fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
   description: { color: colors.muted, fontSize: 15, lineHeight: 21 },
-  error: { color: '#9B372B', fontSize: 14, fontWeight: '600' },
+  error: { color: colors.danger, fontSize: 14, fontWeight: '600' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 9 },
   button: { borderRadius: 14, minHeight: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 14,
     paddingVertical: 9 },
-  cancel: { backgroundColor: '#E7EEE3' },
-  confirm: { backgroundColor: '#9B372B' },
-  cancelLabel: { color: colors.green, fontSize: 15, fontWeight: '700', textAlign: 'center' },
-  confirmLabel: { color: colors.white, fontSize: 15, fontWeight: '700', textAlign: 'center' },
-});
+  cancel: { backgroundColor: colors.tint },
+  confirm: { backgroundColor: colors.danger },
+  cancelLabel: { color: colors.accent, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+  confirmLabel: { color: colors.onDanger, fontSize: 15, fontWeight: '700', textAlign: 'center' },
+}));
