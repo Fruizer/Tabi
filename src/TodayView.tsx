@@ -4,7 +4,7 @@ import type { Expense, Today } from './ledger';
 import { amount, colors } from './presentation';
 import { ActivityRow, line, tint } from './TabiUI';
 import { dateFromKey, daysBetween } from './planning';
-import { TapScale } from './motion';
+import { PressFeedback } from './motion';
 
 const { white, ink, muted, lime, green } = colors;
 type Props = {
@@ -107,16 +107,16 @@ export function TodayView({
 
       {balance !== null && (
         <View style={styles.mainActions}>
-          <TapScale accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+          <PressFeedback accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
             onPress={onLog} style={styles.logSlot} surface={styles.logButton}>
             <Ionicons name="add-outline" color={ink} size={22} importantForAccessibility="no" />
             <Text style={styles.logLabel}>Log an expense</Text>
-          </TapScale>
-          <TapScale accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+          </PressFeedback>
+          <PressFeedback accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
             onPress={onAddBaon} style={styles.baonSlot} surface={styles.baonButton}>
             <Ionicons name="download-outline" color={green} size={19} importantForAccessibility="no" />
             <Text style={styles.textButton}>Add baon</Text>
-          </TapScale>
+          </PressFeedback>
         </View>
       )}
 

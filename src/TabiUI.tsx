@@ -26,6 +26,8 @@ const tabs: { id: Tab; label: string; icon: Icon; selectedIcon: Icon }[] = [
   { id: 'history', label: 'History', icon: 'time-outline', selectedIcon: 'time' },
 ];
 
+export const tabOrder = tabs.map(({ id }) => id);
+
 export function TabBar({ selected, onSelect }: { selected: Tab; onSelect: (tab: Tab) => void }) {
   return (
     <View style={styles.tabSurface}>

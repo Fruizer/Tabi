@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  AccessibilityInfo, AppState, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView,
-  StyleSheet, Switch, Text, TextInput, View,
+  AccessibilityInfo, AppState, BackHandler, Modal, Platform, Pressable,
+  StyleSheet, Switch, Text, TextInput, View, type ViewProps,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import Animated from 'react-native-reanimated';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import PagerView from 'react-native-pager-view';
 import {
   addBaon, allowanceBalance, logExpense, readToday, recordBalanceCorrection, setAllowance,
   setCampusOverride, setFareSchedule, setNoSpend, setQuickAdd, startNewAllowance, undoExpense,
@@ -13,9 +15,11 @@ import {
 } from './src/ledger';
 import { builtInCategories, categoryName, type ExpenseKind } from './src/categories';
 import { AllowanceHistory } from './src/AllowanceHistory';
+import { DialogBody } from './src/DialogBody';
 import { ExpenseEditor } from './src/ExpenseEditor';
 import { PlanView } from './src/PlanView';
-import { PocketPicker, TabBar, type Tab } from './src/TabiUI';
+import { PocketPicker, TabBar, tabOrder, type Tab } from './src/TabiUI';
+import { SwipeArea } from './src/SwipeArea';
 import { TodayView } from './src/TodayView';
 import { fareReserve, localDateKey, previewPurchase, schoolDayIndex, schoolDays,
   type CampusOverride, type FareSchedule } from './src/schoolWeek';
@@ -23,7 +27,7 @@ import { amount, colors, parseAmount } from './src/presentation';
 import { PlannerTools, type PlannerTool } from './src/PlannerTools';
 import { pocketLabels, type Pocket } from './src/planning';
 import { WeeklyRecap } from './src/WeeklyRecap';
-import { feedback, noticeIn, noticeOut } from './src/motion';
+import { dialogDuration, feedback, noticeIn, noticeOut, PressFeedback } from './src/motion';
 
 const { paper, ink, muted, green, lime, white } = colors;
 
@@ -37,11 +41,22 @@ type QuickNotice = { message: string; expense?: Expense };
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <StatusBar style="dark" />
-      <Tabi />
-    </SafeAreaProvider>
+    <GestureHandlerRootView>
+      <SafeAreaProvider>
+        <StatusBar style="dark" />
+        <Tabi />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
+}
+
+function pageAccessibility(active: boolean): Pick<ViewProps,
+  'accessibilityElementsHidden' | 'importantForAccessibility' | 'pointerEvents'> {
+  return {
+    accessibilityElementsHidden: !active,
+    importantForAccessibility: active ? 'auto' : 'no-hide-descendants',
+    pointerEvents: active ? 'auto' : 'none',
+  };
 }
 
 function Tabi() {
@@ -70,6 +85,20 @@ function Tabi() {
   const savingNow = useRef(false);
   const latestRead = useRef(0);
   const amountInput = useRef<ComponentRef<typeof TextInput>>(null);
+  const focusTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pager = useRef<PagerView>(null);
+  const reducedMotion = useReducedMotion();
+
+  const goToTab = useCallback((next: Tab, animated = false) => {
+    const position = tabOrder.indexOf(next);
+    if (animated && !reducedMotion) {
+      pager.current?.setPage(position);
+    } else {
+      pager.current?.setPageWithoutAnimation(position);
+    }
+  }, [reducedMotion]);
+
+  useEffect(() => () => clearTimeout(focusTimer.current), [form]);
 
   const dateKey = localDateKey(date);
   const refresh = useCallback(async () => {
@@ -110,13 +139,13 @@ function Tabi() {
         return true;
       }
       if (tab !== 'today') {
-        setTab('today');
+        goToTab('today');
         return true;
       }
       return false;
     });
     return () => subscription.remove();
-  }, [tab, historyPeriod]);
+  }, [tab, historyPeriod, goToTab]);
 
   useEffect(() => {
     if (!quickNotice || saving) return;
@@ -366,60 +395,86 @@ function Tabi() {
     void refresh();
   }
 
+  const tabPosition = tabOrder.indexOf(tab);
+
   function selectTab(next: Tab) {
     if (next === 'history' && tab === 'history') setHistoryPeriod(null);
-    setTab(next);
+    goToTab(next, Math.abs(tabOrder.indexOf(next) - tabPosition) === 1);
   }
+
+  const swipeTab = useCallback((direction: -1 | 1) => {
+    const next = tabOrder[tabPosition + direction];
+    if (next) goToTab(next);
+  }, [goToTab, tabPosition]);
 
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.content}>
-      {tab === 'today' && (
-        <TodayView
-          date={dayFormat.format(date)}
-          today={today}
-          balance={balance}
-          reserved={reserved}
-          otherReserved={otherReserved}
-          loading={loading}
-          saving={saving}
-          onLog={() => showAmountForm('expense')}
-          onPreview={() => showAmountForm('preview')}
-          onBalanceCheck={() => showAmountForm('balanceCheck')}
-          onEdit={setEditingExpense}
-          onSetup={() => showAmountForm('allowance')}
-          onRetry={() => void refresh()}
-          onNoSpend={(checked) => void write(() => setNoSpend(new Date(), checked),
-            () => setQuickNotice({ message: 'Couldn’t update today’s check-in.' }))}
-          onAddBaon={() => showAmountForm('topUp')}
-          onPace={() => setPlannerTool('pace')}
-          onPockets={() => setPlannerTool('pockets')}
-          onRecap={() => setRecapOpen(true)}
-          campusAction={campusAction}
-          onCampus={() => showAmountForm('noCampus')}
-        />
-      )}
-      {tab === 'plan' && (
-        <PlanView
-          today={today}
-          balance={balance}
-          reservedToday={reservedToday}
-          date={date}
-          disabled={today === null || loading || saving}
-          onAction={showAmountForm}
-          onTool={setPlannerTool}
-        />
-      )}
-      {tab === 'history' && (
-        <AllowanceHistory
-          periodId={historyPeriod}
-          onSelectPeriod={setHistoryPeriod}
-          onEditExpense={setEditingExpense}
-          revision={historyRevision}
-          categories={categories}
-          onRecap={() => setRecapOpen(true)}
-        />
-      )}
+        <SwipeArea previous={reducedMotion && tabPosition > 0}
+          next={reducedMotion && tabPosition < tabOrder.length - 1} onSwipe={swipeTab}>
+          <PagerView
+            ref={pager}
+            initialPage={0}
+            offscreenPageLimit={2}
+            scrollEnabled={!reducedMotion}
+            overdrag={false}
+            style={styles.content}
+            onPageSelected={({ nativeEvent: { position } }) => {
+              const next = tabOrder[position];
+              if (next && next !== tab) {
+                setTab(next);
+                feedback('select');
+              }
+            }}
+          >
+            <View key="today" collapsable={false} {...pageAccessibility(tab === 'today')}>
+              <TodayView
+                date={dayFormat.format(date)}
+                today={today}
+                balance={balance}
+                reserved={reserved}
+                otherReserved={otherReserved}
+                loading={loading}
+                saving={saving}
+                onLog={() => showAmountForm('expense')}
+                onPreview={() => showAmountForm('preview')}
+                onBalanceCheck={() => showAmountForm('balanceCheck')}
+                onEdit={setEditingExpense}
+                onSetup={() => showAmountForm('allowance')}
+                onRetry={() => void refresh()}
+                onNoSpend={(checked) => void write(() => setNoSpend(new Date(), checked),
+                  () => setQuickNotice({ message: 'Couldn’t update today’s check-in.' }))}
+                onAddBaon={() => showAmountForm('topUp')}
+                onPace={() => setPlannerTool('pace')}
+                onPockets={() => setPlannerTool('pockets')}
+                onRecap={() => setRecapOpen(true)}
+                campusAction={campusAction}
+                onCampus={() => showAmountForm('noCampus')}
+              />
+            </View>
+            <View key="plan" collapsable={false} {...pageAccessibility(tab === 'plan')}>
+              <PlanView
+                today={today}
+                balance={balance}
+                reservedToday={reservedToday}
+                date={date}
+                disabled={today === null || loading || saving}
+                onAction={showAmountForm}
+                onTool={setPlannerTool}
+              />
+            </View>
+            <View key="history" collapsable={false} {...pageAccessibility(tab === 'history')}>
+              <AllowanceHistory
+                periodId={historyPeriod}
+                onSelectPeriod={setHistoryPeriod}
+                onEditExpense={setEditingExpense}
+                revision={historyRevision}
+                categories={categories}
+                onRecap={() => setRecapOpen(true)}
+              />
+            </View>
+          </PagerView>
+        </SwipeArea>
 
       {quickNotice && (
         <Animated.View
@@ -458,303 +513,300 @@ function Tabi() {
       <TabBar selected={tab} onSelect={selectTab} />
 
       <Modal
-        animationType="fade"
         onRequestClose={dismiss}
         onShow={() => {
           if (form !== 'schedule' && form !== 'quickAdd' && form !== 'expense' && form !== 'noCampus') {
-            amountInput.current?.focus();
+            const input = amountInput.current;
+            if (reducedMotion) {
+              input?.focus();
+            } else if (input) {
+              clearTimeout(focusTimer.current);
+              focusTimer.current = setTimeout(() => {
+                if (input === amountInput.current) input.focus();
+              }, dialogDuration);
+            }
           }
         }}
         transparent
         visible={form !== null}
       >
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalBackdrop}>
-          <ScrollView
-            bounces={false}
-            contentContainerStyle={styles.modalLayout}
-            keyboardShouldPersistTaps="handled"
-          >
-            <View accessibilityViewIsModal style={styles.dialog}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>
-                {form && formTitles[form]}
-              </Text>
-              {form === 'noCampus' ? (
-                <View style={styles.expenseChoices}>
-                  <Text style={styles.secondary}>Choose how to handle today’s fare.</Text>
-                  {([
-                    { mode: 'release', label: 'Release unused fare' },
-                    { mode: 'keep', label: 'Keep fare as a buffer' },
-                    ...(campusOverride ? [{ mode: null, label: 'Restore school day' } as const] : []),
-                  ] as const).map(({ mode, label }) => (
-                    <Pressable key={mode ?? 'restore'} accessibilityRole="button" disabled={saving}
-                      onPress={() => void changeCampus(mode)}
-                      style={({ pressed }) => [styles.expenseChoice, pressed && styles.pressed]}>
-                      <Text style={styles.choiceLabel}>{label}</Text>
-                    </Pressable>
-                  ))}
-                  {formError !== '' && <Text accessibilityLiveRegion="polite" style={styles.error}>{formError}</Text>}
-                  <Pressable accessibilityRole="button" disabled={saving} onPress={dismiss} style={styles.secondaryButton}>
-                    <Text style={styles.primaryLabel}>{saving ? 'Saving…' : 'Cancel'}</Text>
-                  </Pressable>
-                </View>
-              ) : (
+        <DialogBody bounces={false} layout={styles.modalLayout} card={styles.dialog}>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>
+            {form && formTitles[form]}
+          </Text>
+          {form === 'noCampus' ? (
+            <View style={styles.expenseChoices}>
+              <Text style={styles.secondary}>Choose how to handle today’s fare.</Text>
+              {([
+                { mode: 'release', label: 'Release unused fare' },
+                { mode: 'keep', label: 'Keep fare as a buffer' },
+                ...(campusOverride ? [{ mode: null, label: 'Restore school day' } as const] : []),
+              ] as const).map(({ mode, label }) => (
+                <Pressable key={mode ?? 'restore'} accessibilityRole="button" disabled={saving}
+                  onPress={() => void changeCampus(mode)}
+                  style={({ pressed }) => [styles.expenseChoice, pressed && styles.pressed]}>
+                  <Text style={styles.choiceLabel}>{label}</Text>
+                </Pressable>
+              ))}
+              {formError !== '' && <Text accessibilityLiveRegion="polite" style={styles.error}>{formError}</Text>}
+              <Pressable accessibilityRole="button" disabled={saving} onPress={dismiss} style={styles.secondaryButton}>
+                <Text style={styles.primaryLabel}>{saving ? 'Saving…' : 'Cancel'}</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              {form === 'expense' && (
                 <>
-                  {form === 'expense' && (
-                    <>
-                      <Text style={styles.inputLabel}>Category</Text>
-                      <View accessibilityRole="radiogroup" style={styles.categories}>
-                        {categories.map(({ kind, name }) => {
-                          const selected = expenseKind === kind;
-                          const usual = quickAdd[kind];
-                          return (
-                            <Pressable
-                              key={kind}
-                              accessibilityRole="radio"
-                              accessibilityLabel={usual === undefined ? name
-                                : `${name}, usual amount ${amount(usual)}`}
-                              accessibilityState={{ checked: selected, disabled: saving }}
-                              disabled={saving}
-                              onPress={() => selectExpenseKind(kind)}
-                              style={({ pressed }) => [styles.category, selected && styles.categorySelected,
-                                pressed && styles.pressed]}
-                            >
-                              <Text style={[styles.categoryLabel, selected && styles.selectedDayLabel]}>{name}</Text>
-                              {usual !== undefined && (
-                                <Text style={[styles.categoryPrice, selected && styles.selectedDayLabel]}>{amount(usual)}</Text>
-                              )}
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </>
-                  )}
-                  {form === 'allowance' && startingAllowance !== null && (
-                    <Text style={styles.secondary}>Adjust the baon you started with. Your spending, carryover, and extra baon stay in this period.</Text>
-                  )}
-                  {form === 'newAllowance' && (
-                    <Text style={styles.secondary}>Your current period will close and stay in History.</Text>
-                  )}
-                  {form === 'topUp' && (
-                    <Text style={styles.secondary}>Add extra money to your current allowance.</Text>
-                  )}
-                  {(form === 'expense' || form === 'topUp') && (
-                    <>
-                      <Text style={styles.inputLabel}>{form === 'expense' ? 'Paid from' : 'Add to'}</Text>
-                      <PocketPicker pocket={pocket} onChange={setPocket} disabled={saving} />
-                    </>
-                  )}
-                  {form === 'expense' && expenseKind === 'pamasahe' && (
-                    <Text style={styles.secondary}>
-                      {reservedToday > 0
-                        ? `You have ${amount(reservedToday)} set aside for rides today.`
-                        : 'This fare comes out of what’s free to spend.'}
-                    </Text>
-                  )}
-                  {form === 'schedule' && (
-                    <View style={styles.weekEditor}>
-                      <Text style={styles.secondary}>Your school days and fare repeat every week.</Text>
-                      <Text style={styles.inputLabel}>Onsite days</Text>
-                      <View style={styles.dayGrid}>
-                        {schoolDays.map((day, index) => {
-                          const selected = onsiteDays.includes(index);
-                          return (
-                            <Pressable
-                              key={day}
-                              accessibilityRole="checkbox"
-                              accessibilityLabel={day}
-                              accessibilityState={{ checked: selected, disabled: saving }}
-                              disabled={saving}
-                              onPress={() => toggleOnsiteDay(index)}
-                              style={({ pressed }) => [
-                                styles.day, selected && styles.selectedDay, pressed && styles.pressed,
-                              ]}
-                            >
-                              <Text style={[styles.dayLabel, selected && styles.selectedDayLabel]}>
-                                {day.slice(0, 3)}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-                  )}
-                  {form === 'quickAdd' ? (
-                    <>
-                      <Text style={styles.secondary}>Set the amount you usually pay. Leave a field blank to turn off that shortcut.</Text>
-                      {categories.map(({ kind, name }) => (
-                        <View key={kind} style={styles.quickField}>
-                          <Text style={styles.inputLabel}>{name} in pesos</Text>
-                          <TextInput
-                            accessibilityLabel={`Usual ${name} amount in pesos`}
-                            editable={!saving}
-                            keyboardType="decimal-pad"
-                            maxLength={10}
-                            onChangeText={(value) => {
-                              setQuickDraft((drafts) => ({ ...drafts, [kind]: value }));
-                              setFormError('');
-                            }}
-                            placeholder="0.00"
-                            placeholderTextColor={muted}
-                            selectTextOnFocus
-                            style={styles.input}
-                            value={quickDraft[kind] ?? ''}
-                          />
-                        </View>
-                      ))}
-                    </>
-                  ) : (
-                    <>
-                      <Text style={styles.inputLabel}>{amountLabel}</Text>
+                  <Text style={styles.inputLabel}>Category</Text>
+                  <View accessibilityRole="radiogroup" style={styles.categories}>
+                    {categories.map(({ kind, name }) => {
+                      const selected = expenseKind === kind;
+                      const usual = quickAdd[kind];
+                      return (
+                        <Pressable
+                          key={kind}
+                          accessibilityRole="radio"
+                          accessibilityLabel={usual === undefined ? name
+                            : `${name}, usual amount ${amount(usual)}`}
+                          accessibilityState={{ checked: selected, disabled: saving }}
+                          disabled={saving}
+                          onPress={() => selectExpenseKind(kind)}
+                          style={({ pressed }) => [styles.category, selected && styles.categorySelected,
+                            pressed && styles.pressed]}
+                        >
+                          <Text style={[styles.categoryLabel, selected && styles.selectedDayLabel]}>{name}</Text>
+                          {usual !== undefined && (
+                            <Text style={[styles.categoryPrice, selected && styles.selectedDayLabel]}>{amount(usual)}</Text>
+                          )}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </>
+              )}
+              {form === 'allowance' && startingAllowance !== null && (
+                <Text style={styles.secondary}>Adjust the baon you started with. Your spending, carryover, and extra baon stay in this period.</Text>
+              )}
+              {form === 'newAllowance' && (
+                <Text style={styles.secondary}>Your current period will close and stay in History.</Text>
+              )}
+              {form === 'topUp' && (
+                <Text style={styles.secondary}>Add extra money to your current allowance.</Text>
+              )}
+              {(form === 'expense' || form === 'topUp') && (
+                <>
+                  <Text style={styles.inputLabel}>{form === 'expense' ? 'Paid from' : 'Add to'}</Text>
+                  <PocketPicker pocket={pocket} onChange={setPocket} disabled={saving} />
+                </>
+              )}
+              {form === 'expense' && expenseKind === 'pamasahe' && (
+                <Text style={styles.secondary}>
+                  {reservedToday > 0
+                    ? `You have ${amount(reservedToday)} set aside for rides today.`
+                    : 'This fare comes out of what’s free to spend.'}
+                </Text>
+              )}
+              {form === 'schedule' && (
+                <View style={styles.weekEditor}>
+                  <Text style={styles.secondary}>Your school days and fare repeat every week.</Text>
+                  <Text style={styles.inputLabel}>Onsite days</Text>
+                  <View style={styles.dayGrid}>
+                    {schoolDays.map((day, index) => {
+                      const selected = onsiteDays.includes(index);
+                      return (
+                        <Pressable
+                          key={day}
+                          accessibilityRole="checkbox"
+                          accessibilityLabel={day}
+                          accessibilityState={{ checked: selected, disabled: saving }}
+                          disabled={saving}
+                          onPress={() => toggleOnsiteDay(index)}
+                          style={({ pressed }) => [
+                            styles.day, selected && styles.selectedDay, pressed && styles.pressed,
+                          ]}
+                        >
+                          <Text style={[styles.dayLabel, selected && styles.selectedDayLabel]}>
+                            {day.slice(0, 3)}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+              {form === 'quickAdd' ? (
+                <>
+                  <Text style={styles.secondary}>Set the amount you usually pay. Leave a field blank to turn off that shortcut.</Text>
+                  {categories.map(({ kind, name }) => (
+                    <View key={kind} style={styles.quickField}>
+                      <Text style={styles.inputLabel}>{name} in pesos</Text>
                       <TextInput
-                        ref={amountInput}
-                        accessibilityLabel={amountLabel}
+                        accessibilityLabel={`Usual ${name} amount in pesos`}
                         editable={!saving}
                         keyboardType="decimal-pad"
                         maxLength={10}
                         onChangeText={(value) => {
-                          setDraft(value);
+                          setQuickDraft((drafts) => ({ ...drafts, [kind]: value }));
                           setFormError('');
-                          if (form === 'expense') setExpenseAmountEdited(true);
                         }}
-                        onSubmitEditing={() => void save()}
                         placeholder="0.00"
                         placeholderTextColor={muted}
-                        returnKeyType="done"
                         selectTextOnFocus
                         style={styles.input}
-                        value={draft}
-                      />
-                      {form === 'schedule' && <Text style={styles.secondary}>Include the ride home in your daily fare.</Text>}
-                    </>
-                  )}
-                  {form === 'expense' && (
-                    <Pressable accessibilityRole="button" disabled={saving}
-                      style={styles.usualButton} onPress={() => showAmountForm('quickAdd')}>
-                      <Text style={styles.usualLabel}>{Object.keys(quickAdd).length ? 'Edit usual amounts' : 'Set usual amounts'}</Text>
-                    </Pressable>
-                  )}
-                  {form === 'schedule' && onsiteDays.length > 0 && (
-                    <View style={styles.quickField}>
-                      <Pressable accessibilityRole="button" accessibilityState={{ expanded: showDayFares }}
-                        style={styles.expenseChoice} onPress={() => setShowDayFares((show) => !show)}>
-                        <Text style={styles.choiceLabel}>{showDayFares ? 'Hide daily fares' : 'Set different fares by day'}</Text>
-                      </Pressable>
-                      {showDayFares && (
-                        <>
-                          <Text style={styles.secondary}>Leave a day blank to use your usual fare.</Text>
-                          {schoolDays.map((day, index) => onsiteDays.includes(index) && (
-                            <View key={day} style={styles.dailyFare}>
-                              <Text style={styles.dailyLabel}>{day}</Text>
-                              <TextInput
-                                accessibilityLabel={`${day} fare in pesos`}
-                                keyboardType="decimal-pad"
-                                editable={!saving}
-                                maxLength={10}
-                                placeholderTextColor={muted}
-                                placeholder={draft || 'Usual fare'}
-                                style={[styles.input, styles.dailyInput]}
-                                value={dayFareDraft[index] ?? ''}
-                                onChangeText={(value) => {
-                                  setDayFareDraft((fares) => ({ ...fares, [index]: value }));
-                                  setFormError('');
-                                }}
-                              />
-                            </View>
-                          ))}
-                        </>
-                      )}
-                    </View>
-                  )}
-                  {form === 'preview' && (
-                    <View style={styles.result}>
-                      {purchase ? (
-                        <>
-                          <Text style={styles.secondary}>Balance after purchase</Text>
-                          <Text accessibilityLiveRegion="polite" style={styles.resultAmount}>{amount(purchase.balanceAfter)}</Text>
-                          <Text style={styles.choiceLabel}>{amount(Math.max(0, purchase.freeAfter))} free to spend</Text>
-                          <Text style={styles.secondary}>
-                            {purchase.fareShortfall > 0
-                              ? `${amount(purchase.fareShortfall)} short of covering your planned fare after this purchase.`
-                              : purchase.balanceAfter < 0
-                                ? `${amount(-purchase.balanceAfter)} short for this purchase.`
-                                : reserved > 0 ? `Pamasahe stays covered with ${amount(reserved)} set aside.`
-                                  : 'There’s no fare reserved for the rest of this week.'}
-                          </Text>
-                          {otherReserved > 0 && purchase.freeAfter < 0 && (
-                            <Text style={styles.secondary}>{amount(-purchase.freeAfter)} short of covering all your set-asides.</Text>
-                          )}
-                        </>
-                      ) : <Text style={styles.secondary}>Enter a price to preview it.</Text>}
-                    </View>
-                  )}
-                  {form === 'balanceCheck' && balance !== null && (
-                    <>
-                      <View style={styles.result}>
-                        <Text style={styles.secondary}>Recorded balance · {amount(balance)}</Text>
-                        {difference !== null && (
-                          <Text accessibilityLiveRegion="polite" style={styles.choiceLabel}>
-                            {difference === 0 ? 'Your balance matches'
-                              : `${amount(Math.abs(difference))} ${difference < 0 ? 'less' : 'more'} than recorded`}
-                          </Text>
-                        )}
-                        {difference !== null && difference !== 0 && (
-                          <Text style={styles.secondary}>A correction updates your balance and appears separately in History.</Text>
-                        )}
-                      </View>
-                      {difference !== null && difference < 0 && (
-                        <Pressable accessibilityRole="button" disabled={saving}
-                          onPress={() => showAmountForm('expense', -difference)} style={styles.expenseChoice}>
-                          <Text style={styles.choiceLabel}>Log a missing expense</Text>
-                        </Pressable>
-                      )}
-                    </>
-                  )}
-                  {form === 'newAllowance' && canCarry > 0 && (
-                    <View style={styles.carryRow}>
-                      <Text style={styles.carryLabel}>Carry over {amount(canCarry)}</Text>
-                      <Switch
-                        accessibilityLabel={`Carry over ${amount(canCarry)}`}
-                        disabled={saving}
-                        onValueChange={setCarryBalance}
-                        value={carryBalance}
+                        value={quickDraft[kind] ?? ''}
                       />
                     </View>
-                  )}
-                  {formError !== '' && (
-                    <Text accessibilityLiveRegion="polite" style={styles.error}>{formError}</Text>
-                  )}
-                  <View style={styles.dialogActions}>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={saving}
-                      onPress={dismiss}
-                      style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-                    >
-                      <Text style={styles.primaryLabel}>{form === 'preview' ? 'Done' : form === 'quickAdd' ? 'Back' : 'Cancel'}</Text>
-                    </Pressable>
-                    {form !== 'preview' && (
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={saving || (form === 'expense' && expenseKind === null)
-                          || (form === 'balanceCheck' && (difference === null || difference === 0))}
-                        onPress={() => void save()}
-                        style={({ pressed }) => [styles.primary, styles.saveButton, pressed && styles.pressed,
-                          ((form === 'expense' && expenseKind === null)
-                            || (form === 'balanceCheck' && (difference === null || difference === 0))) && styles.disabled]}
-                      >
-                        <Text style={styles.primaryLabel}>
-                          {saving ? 'Saving…' : form === 'newAllowance' ? 'Start allowance'
-                            : form === 'balanceCheck' ? 'Save correction'
-                            : form === 'expense' ? 'Log expense' : 'Save'}
-                        </Text>
-                      </Pressable>
-                    )}
-                  </View>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <Text style={styles.inputLabel}>{amountLabel}</Text>
+                  <TextInput
+                    ref={amountInput}
+                    accessibilityLabel={amountLabel}
+                    editable={!saving}
+                    keyboardType="decimal-pad"
+                    maxLength={10}
+                    onChangeText={(value) => {
+                      setDraft(value);
+                      setFormError('');
+                      if (form === 'expense') setExpenseAmountEdited(true);
+                    }}
+                    onSubmitEditing={() => void save()}
+                    placeholder="0.00"
+                    placeholderTextColor={muted}
+                    returnKeyType="done"
+                    selectTextOnFocus
+                    style={styles.input}
+                    value={draft}
+                  />
+                  {form === 'schedule' && <Text style={styles.secondary}>Include the ride home in your daily fare.</Text>}
                 </>
               )}
-            </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
+              {form === 'expense' && (
+                <Pressable accessibilityRole="button" disabled={saving}
+                  style={styles.usualButton} onPress={() => showAmountForm('quickAdd')}>
+                  <Text style={styles.usualLabel}>{Object.keys(quickAdd).length ? 'Edit usual amounts' : 'Set usual amounts'}</Text>
+                </Pressable>
+              )}
+              {form === 'schedule' && onsiteDays.length > 0 && (
+                <View style={styles.quickField}>
+                  <Pressable accessibilityRole="button" accessibilityState={{ expanded: showDayFares }}
+                    style={styles.expenseChoice} onPress={() => setShowDayFares((show) => !show)}>
+                    <Text style={styles.choiceLabel}>{showDayFares ? 'Hide daily fares' : 'Set different fares by day'}</Text>
+                  </Pressable>
+                  {showDayFares && (
+                    <>
+                      <Text style={styles.secondary}>Leave a day blank to use your usual fare.</Text>
+                      {schoolDays.map((day, index) => onsiteDays.includes(index) && (
+                        <View key={day} style={styles.dailyFare}>
+                          <Text style={styles.dailyLabel}>{day}</Text>
+                          <TextInput
+                            accessibilityLabel={`${day} fare in pesos`}
+                            keyboardType="decimal-pad"
+                            editable={!saving}
+                            maxLength={10}
+                            placeholderTextColor={muted}
+                            placeholder={draft || 'Usual fare'}
+                            style={[styles.input, styles.dailyInput]}
+                            value={dayFareDraft[index] ?? ''}
+                            onChangeText={(value) => {
+                              setDayFareDraft((fares) => ({ ...fares, [index]: value }));
+                              setFormError('');
+                            }}
+                          />
+                        </View>
+                      ))}
+                    </>
+                  )}
+                </View>
+              )}
+              {form === 'preview' && (
+                <View style={styles.result}>
+                  {purchase ? (
+                    <>
+                      <Text style={styles.secondary}>Balance after purchase</Text>
+                      <Text accessibilityLiveRegion="polite" style={styles.resultAmount}>{amount(purchase.balanceAfter)}</Text>
+                      <Text style={styles.choiceLabel}>{amount(Math.max(0, purchase.freeAfter))} free to spend</Text>
+                      <Text style={styles.secondary}>
+                        {purchase.fareShortfall > 0
+                          ? `${amount(purchase.fareShortfall)} short of covering your planned fare after this purchase.`
+                          : purchase.balanceAfter < 0
+                            ? `${amount(-purchase.balanceAfter)} short for this purchase.`
+                            : reserved > 0 ? `Pamasahe stays covered with ${amount(reserved)} set aside.`
+                              : 'There’s no fare reserved for the rest of this week.'}
+                      </Text>
+                      {otherReserved > 0 && purchase.freeAfter < 0 && (
+                        <Text style={styles.secondary}>{amount(-purchase.freeAfter)} short of covering all your set-asides.</Text>
+                      )}
+                    </>
+                  ) : <Text style={styles.secondary}>Enter a price to preview it.</Text>}
+                </View>
+              )}
+              {form === 'balanceCheck' && balance !== null && (
+                <>
+                  <View style={styles.result}>
+                    <Text style={styles.secondary}>Recorded balance · {amount(balance)}</Text>
+                    {difference !== null && (
+                      <Text accessibilityLiveRegion="polite" style={styles.choiceLabel}>
+                        {difference === 0 ? 'Your balance matches'
+                          : `${amount(Math.abs(difference))} ${difference < 0 ? 'less' : 'more'} than recorded`}
+                      </Text>
+                    )}
+                    {difference !== null && difference !== 0 && (
+                      <Text style={styles.secondary}>A correction updates your balance and appears separately in History.</Text>
+                    )}
+                  </View>
+                  {difference !== null && difference < 0 && (
+                    <Pressable accessibilityRole="button" disabled={saving}
+                      onPress={() => showAmountForm('expense', -difference)} style={styles.expenseChoice}>
+                      <Text style={styles.choiceLabel}>Log a missing expense</Text>
+                    </Pressable>
+                  )}
+                </>
+              )}
+              {form === 'newAllowance' && canCarry > 0 && (
+                <View style={styles.carryRow}>
+                  <Text style={styles.carryLabel}>Carry over {amount(canCarry)}</Text>
+                  <Switch
+                    accessibilityLabel={`Carry over ${amount(canCarry)}`}
+                    disabled={saving}
+                    onValueChange={setCarryBalance}
+                    value={carryBalance}
+                  />
+                </View>
+              )}
+              {formError !== '' && (
+                <Text accessibilityLiveRegion="polite" style={styles.error}>{formError}</Text>
+              )}
+              <View style={styles.dialogActions}>
+                <PressFeedback
+                  accessibilityRole="button"
+                  disabled={saving}
+                  onPress={dismiss}
+                  surface={styles.secondaryButton}
+                >
+                  <Text style={styles.primaryLabel}>{form === 'preview' ? 'Done' : form === 'quickAdd' ? 'Back' : 'Cancel'}</Text>
+                </PressFeedback>
+                {form !== 'preview' && (
+                  <PressFeedback
+                    accessibilityRole="button"
+                    disabled={saving || (form === 'expense' && expenseKind === null)
+                      || (form === 'balanceCheck' && (difference === null || difference === 0))}
+                    onPress={() => void save()}
+                    surface={[styles.primary, styles.saveButton]}
+                  >
+                    <Text style={styles.primaryLabel}>
+                      {saving ? 'Saving…' : form === 'newAllowance' ? 'Start allowance'
+                        : form === 'balanceCheck' ? 'Save correction'
+                        : form === 'expense' ? 'Log expense' : 'Save'}
+                    </Text>
+                  </PressFeedback>
+                )}
+              </View>
+            </>
+          )}
+        </DialogBody>
       </Modal>
       {editingExpense && (
         <ExpenseEditor
@@ -774,7 +826,7 @@ function Tabi() {
             setPlannerTool(null);
             setHistoryPeriod(null);
             setQuickNotice({ message: 'Backup restored' });
-            setTab('today');
+            goToTab('today');
             void refresh();
           }}
         />
@@ -793,7 +845,6 @@ const styles = StyleSheet.create({
   primaryLabel: { color: ink, fontSize: 16, fontWeight: '700', textAlign: 'center' },
   quickField: { gap: 6 },
   pressed: { opacity: 0.8 },
-  disabled: { opacity: 0.5 },
   sectionTitle: { color: ink, fontSize: 21, fontWeight: '700' },
   noticeContainer: { position: 'absolute', left: 0, right: 0, bottom: 8, alignItems: 'center', paddingHorizontal: 14 },
   notice: { width: '100%', maxWidth: 496, backgroundColor: green, borderRadius: 16,
@@ -802,7 +853,6 @@ const styles = StyleSheet.create({
   noticeButton: { minWidth: 44, minHeight: 48, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center' },
   noticeAction: { color: lime, fontSize: 15, fontWeight: '700' },
   noticeClose: { color: white, fontSize: 22 },
-  modalBackdrop: { flex: 1, backgroundColor: '#14241BBB' },
   modalLayout: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 22 },
   dialog: { width: '100%', maxWidth: 400, backgroundColor: white, borderRadius: 24, padding: 22, gap: 8 },
   expenseChoices: { gap: 8, marginTop: 8 },

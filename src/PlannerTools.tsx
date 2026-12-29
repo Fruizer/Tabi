@@ -1,8 +1,7 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import {
-  Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  Alert, Keyboard, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
-import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import type { Today } from './ledger';
 import { addCustomCategory, allowanceBalance, releaseSetAside, saveSetAside,
   setNextBaon, setSchoolException, transferPocket } from './ledger';
@@ -10,7 +9,9 @@ import { chooseBackup, exportBackup, restoreBackup } from './backup';
 import { dateFromKey, pocketLabels, shiftDate, type Pocket, type SchoolException, type SetAsideKind } from './planning';
 import { amount, colors, parseAmount } from './presentation';
 import { localDateKey } from './schoolWeek';
-import { feedback, TapScale } from './motion';
+import { feedback, PressFeedback } from './motion';
+import { TabiCalendar } from './TabiCalendar';
+import { DialogBody } from './DialogBody';
 
 const { ink, muted, green, lime, white, paper } = colors;
 const friendlyDate = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -34,6 +35,16 @@ type Props = {
   onRestored: () => void;
 };
 
+type CalendarRequest = {
+  title: string;
+  value: Date;
+  minimum?: Date;
+  maximum?: Date;
+  onConfirm: (date: Date) => void;
+};
+
+const CalendarContext = createContext<((request: CalendarRequest) => void) | null>(null);
+
 export function DateField({ value, onChange, label, minimum, maximum }: {
   value: string | null;
   onChange: (date: string) => void;
@@ -41,47 +52,50 @@ export function DateField({ value, onChange, label, minimum, maximum }: {
   minimum?: Date;
   maximum?: Date;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const openCalendar = useContext(CalendarContext);
   const picked = value ? dateFromKey(value) : minimum ?? maximum ?? new Date();
-  const pickerValue = minimum && picked < minimum ? minimum : maximum && picked > maximum ? maximum : picked;
   function open() {
-    if (Platform.OS === 'android') {
-      DateTimePickerAndroid.open({
-        value: pickerValue, mode: 'date', minimumDate: minimum, maximumDate: maximum,
-        onValueChange: (_, day) => onChange(localDateKey(day)),
-      });
-    } else {
-      setExpanded((state) => !state);
-    }
+    Keyboard.dismiss();
+    openCalendar?.({
+      title: label === 'Date' ? 'Choose date' : `${label} date`,
+      value: picked,
+      minimum,
+      maximum,
+      onConfirm: (day) => onChange(localDateKey(day)),
+    });
   }
-  return (
-    <>
-      <Action label={value ? `${label} · ${friendlyDate.format(picked)}` : label} onPress={open} />
-      {expanded && <DateTimePicker value={pickerValue} mode="date" minimumDate={minimum} maximumDate={maximum}
-        onValueChange={(_, day) => { onChange(localDateKey(day)); setExpanded(false); }} />}
-    </>
-  );
+  return <Action label={value ? `${label} · ${friendlyDate.format(picked)}` : label} onPress={open} />;
 }
 
 export function Action({ label, onPress, primary = false, disabled = false }: {
   label: string; onPress: () => void; primary?: boolean; disabled?: boolean;
 }) {
   return (
-    <TapScale accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+    <PressFeedback accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
       onPress={onPress} surface={[styles.action, primary && styles.primary]}>
       <Text style={styles.actionText}>{label}</Text>
-    </TapScale>
+    </PressFeedback>
   );
 }
 
 export function ToolDialog({ title, onClose, children }: {
   title: string; onClose: () => void; children: ReactNode;
 }) {
+  const [calendar, setCalendar] = useState<CalendarRequest | null>(null);
+  function cancelDate() {
+    setCalendar(null);
+  }
   return (
-    <Modal transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.layout}>
-          <View accessibilityViewIsModal style={styles.dialog}>
+    <Modal transparent onRequestClose={calendar ? cancelDate : onClose}>
+      <DialogBody layout={styles.layout} card={styles.dialog}>
+        {calendar ? (
+          <TabiCalendar {...calendar} onCancel={cancelDate}
+            onConfirm={(picked) => {
+              calendar.onConfirm(picked);
+              setCalendar(null);
+            }} />
+        ) : (
+          <CalendarContext.Provider value={setCalendar}>
             <View style={styles.header}>
               <Text accessibilityRole="header" style={styles.title}>{title}</Text>
               <Pressable accessibilityRole="button" onPress={onClose} style={styles.close}>
@@ -89,9 +103,9 @@ export function ToolDialog({ title, onClose, children }: {
               </Pressable>
             </View>
             {children}
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+          </CalendarContext.Provider>
+        )}
+      </DialogBody>
     </Modal>
   );
 }
@@ -341,7 +355,6 @@ function exceptionLabel(mode: SchoolException['mode']) {
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: '#14241BBB' },
   layout: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
   dialog: { width: '100%', maxWidth: 440, backgroundColor: white, borderRadius: 24, padding: 20, gap: 10 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
 import {
-  Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable,
-  ScrollView, StyleSheet, Text, TextInput, View,
+  Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { deleteExpense, updateExpense, type Expense } from './ledger';
 import { activityLabel, amount, colors, parseAmount } from './presentation';
 import { ConfirmPanel } from './ConfirmPanel';
+import { DialogBody } from './DialogBody';
 import { TabiCalendar } from './TabiCalendar';
 import { PocketPicker } from './TabiUI';
 
@@ -81,39 +81,37 @@ export function ExpenseEditor({ expense, onClose, onChanged }: Props) {
   }
 
   return (
-    <Modal animationType="fade" onRequestClose={close} transparent>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
-        <ScrollView contentContainerStyle={styles.layout} keyboardShouldPersistTaps="handled">
-          <View accessibilityViewIsModal style={styles.dialog}>
-            {screen === 'date' && (
-              <TabiCalendar
-                title="Date paid"
-                value={date}
-                maximum={new Date()}
-                onCancel={close}
-                onConfirm={(next) => {
-                  setDate(next);
-                  setScreen('edit');
-                }}
-              />
-            )}
-            {screen === 'delete' && (
-              <ConfirmPanel
-                title={`Delete ${label.toLowerCase()} entry?`}
-                details={`${amount(expense.cents)} · ${dateLabel.format(expense.loggedAt)}`}
-                description="This removes the expense and updates your balance."
-                icon="trash-outline"
-                cancelLabel="Keep entry"
-                confirmLabel="Delete entry"
-                busyLabel="Deleting…"
-                busy={saving}
-                error={error}
-                onCancel={close}
-                onConfirm={() => void change(() => deleteExpense(expense), 'Couldn’t delete the entry. Try again.')}
-              />
-            )}
-            {screen === 'edit' && (
-              <>
+    <Modal onRequestClose={close} transparent>
+      <DialogBody layout={styles.layout} card={styles.dialog}>
+        {screen === 'date' && (
+          <TabiCalendar
+            title="Date paid"
+            value={date}
+            maximum={new Date()}
+            onCancel={close}
+            onConfirm={(next) => {
+              setDate(next);
+              setScreen('edit');
+            }}
+          />
+        )}
+        {screen === 'delete' && (
+          <ConfirmPanel
+            title={`Delete ${label.toLowerCase()} entry?`}
+            details={`${amount(expense.cents)} · ${dateLabel.format(expense.loggedAt)}`}
+            description="This removes the expense and updates your balance."
+            icon="trash-outline"
+            cancelLabel="Keep entry"
+            confirmLabel="Delete entry"
+            busyLabel="Deleting…"
+            busy={saving}
+            error={error}
+            onCancel={close}
+            onConfirm={() => void change(() => deleteExpense(expense), 'Couldn’t delete the entry. Try again.')}
+          />
+        )}
+        {screen === 'edit' && (
+          <>
             <Text accessibilityRole="header" style={styles.title}>Edit {label.toLowerCase()}</Text>
             <Text style={styles.label}>Amount in pesos</Text>
             <TextInput
@@ -163,17 +161,14 @@ export function ExpenseEditor({ expense, onClose, onChanged }: Props) {
                 </Pressable>
               </View>
             </View>
-              </>
-            )}
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+          </>
+        )}
+      </DialogBody>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: '#14241BBB' },
   layout: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 22 },
   dialog: { width: '100%', maxWidth: 400, backgroundColor: white, borderRadius: 24, padding: 22, gap: 8 },
   title: { color: ink, fontSize: 21, fontWeight: '700' },

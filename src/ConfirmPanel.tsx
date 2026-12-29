@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { TapScale } from './motion';
+import { PressFeedback } from './motion';
 import { colors } from './presentation';
 
 type Props = {
@@ -30,14 +30,14 @@ export function ConfirmPanel({
       <Text style={styles.description}>{description}</Text>
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       <View style={styles.actions}>
-        <TapScale accessibilityRole="button" disabled={busy} onPress={onCancel}
+        <PressFeedback accessibilityRole="button" disabled={busy} onPress={onCancel}
           surface={[styles.button, styles.cancel]}>
           <Text style={styles.cancelLabel}>{cancelLabel}</Text>
-        </TapScale>
-        <TapScale accessibilityRole="button" disabled={busy} onPress={onConfirm}
+        </PressFeedback>
+        <PressFeedback accessibilityRole="button" disabled={busy} onPress={onConfirm}
           surface={[styles.button, styles.confirm]}>
           <Text style={styles.confirmLabel}>{busy ? busyLabel : confirmLabel}</Text>
-        </TapScale>
+        </PressFeedback>
       </View>
     </View>
   );

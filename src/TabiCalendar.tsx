@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { TapScale, feedback } from './motion';
+import { PressFeedback, feedback } from './motion';
 import { shiftDate } from './planning';
 import { colors } from './presentation';
 import { localDateKey, schoolDayIndex, schoolDays } from './schoolWeek';
@@ -15,7 +15,11 @@ const fullDate = new Intl.DateTimeFormat('en-PH', {
 });
 
 function monthAt(date: Date, offset = 0) {
-  return new Date(date.getFullYear(), date.getMonth() + offset, 1, 12);
+  const month = new Date(date);
+  month.setHours(12, 0, 0, 0);
+  month.setDate(1);
+  month.setMonth(month.getMonth() + offset);
+  return month;
 }
 
 type Props = {
@@ -41,20 +45,28 @@ export function TabiCalendar({ title, value, minimum, maximum, onCancel, onConfi
   const todayKey = localDateKey(now);
   const weekdayOffset = schoolDayIndex(month);
   const monthLength = shiftDate(monthAt(month, 1), -1).getDate();
+  const january = monthAt(month, -month.getMonth());
 
   function available(date: Date) {
     const key = localDateKey(date);
     return (!minKey || key >= minKey) && (!maxKey || key <= maxKey);
   }
 
-  function overlapsMonth(start: Date, span = 1) {
+  function overlapsRange(start: Date, span = 1) {
     const end = shiftDate(monthAt(start, span), -1);
     return (!minKey || localDateKey(end) >= minKey) && (!maxKey || localDateKey(start) <= maxKey);
   }
 
   function move(direction: number) {
     feedback('select');
-    setMonth((current) => monthAt(current, direction * (choosingMonth ? 12 : 1)));
+    const next = monthAt(month, direction * (choosingMonth ? 12 : 1));
+    if (minimum && localDateKey(next) < localDateKey(monthAt(minimum))) {
+      setMonth(monthAt(minimum));
+    } else if (maximum && localDateKey(next) > localDateKey(monthAt(maximum))) {
+      setMonth(monthAt(maximum));
+    } else {
+      setMonth(next);
+    }
   }
 
   function pick(date: Date) {
@@ -72,16 +84,16 @@ export function TabiCalendar({ title, value, minimum, maximum, onCancel, onConfi
         <Text style={styles.selectionLabel} accessibilityLiveRegion="polite">{fullDate.format(selected)}</Text>
       </View>
       <View style={styles.navigator}>
-        <TapScale
+        <PressFeedback
           accessibilityRole="button"
           accessibilityLabel={choosingMonth ? 'Previous year' : 'Previous month'}
-          disabled={!overlapsMonth(monthAt(month, choosingMonth ? -12 - month.getMonth() : -1), choosingMonth ? 12 : 1)}
+          disabled={choosingMonth ? !overlapsRange(monthAt(january, -12), 12) : !overlapsRange(monthAt(month, -1))}
           onPress={() => move(-1)}
           surface={styles.arrow}
         >
           <Ionicons name="chevron-back" size={20} color={green} importantForAccessibility="no" />
-        </TapScale>
-        <TapScale
+        </PressFeedback>
+        <PressFeedback
           accessibilityRole="button"
           accessibilityLabel={choosingMonth ? `Choose a day in ${monthLabel.format(month)}`
             : `Choose month and year, ${monthLabel.format(month)}`}
@@ -92,31 +104,32 @@ export function TabiCalendar({ title, value, minimum, maximum, onCancel, onConfi
           <Text style={styles.monthLabel}>{choosingMonth ? month.getFullYear() : monthLabel.format(month)}</Text>
           <Ionicons name={choosingMonth ? 'chevron-up' : 'chevron-down'} size={15} color={green}
             importantForAccessibility="no" />
-        </TapScale>
-        <TapScale
+        </PressFeedback>
+        <PressFeedback
           accessibilityRole="button"
           accessibilityLabel={choosingMonth ? 'Next year' : 'Next month'}
-          disabled={!overlapsMonth(monthAt(month, choosingMonth ? 12 - month.getMonth() : 1), choosingMonth ? 12 : 1)}
+          disabled={choosingMonth ? !overlapsRange(monthAt(january, 12), 12) : !overlapsRange(monthAt(month, 1))}
           onPress={() => move(1)}
           surface={styles.arrow}
         >
           <Ionicons name="chevron-forward" size={20} color={green} importantForAccessibility="no" />
-        </TapScale>
+        </PressFeedback>
       </View>
 
       {choosingMonth ? (
         <View style={styles.months}>
           {Array.from({ length: 12 }, (_, index) => {
-            const candidate = new Date(month.getFullYear(), index, 1, 12);
+            const candidate = monthAt(january, index);
             const current = index === month.getMonth();
+            const disabled = !overlapsRange(candidate);
             return (
-              <TapScale
+              <PressFeedback
                 key={index}
                 style={styles.monthSlot}
                 accessibilityRole="button"
                 accessibilityLabel={monthLabel.format(candidate)}
-                accessibilityState={{ selected: current }}
-                disabled={!overlapsMonth(candidate)}
+                accessibilityState={{ selected: current, disabled }}
+                disabled={disabled}
                 onPress={() => {
                   feedback('select');
                   setMonth(candidate);
@@ -125,7 +138,7 @@ export function TabiCalendar({ title, value, minimum, maximum, onCancel, onConfi
                 surface={[styles.monthChoice, current && styles.monthChoiceActive]}
               >
                 <Text style={[styles.dayText, current && styles.activeText]}>{shortMonth.format(candidate)}</Text>
-              </TapScale>
+              </PressFeedback>
             );
           })}
         </View>
@@ -144,19 +157,20 @@ export function TabiCalendar({ title, value, minimum, maximum, onCancel, onConfi
                 const day = shiftDate(month, index);
                 const key = localDateKey(day);
                 const checked = key === selectedKey;
+                const disabled = !available(day);
                 return (
-                  <TapScale
+                  <PressFeedback
                     key={weekday}
                     style={styles.daySlot}
                     accessibilityRole="button"
                     accessibilityLabel={fullDate.format(day)}
-                    accessibilityState={{ selected: checked, disabled: !available(day) }}
-                    disabled={!available(day)}
+                    accessibilityState={{ selected: checked, disabled }}
+                    disabled={disabled}
                     onPress={() => pick(day)}
                     surface={[styles.day, key === todayKey && styles.today, checked && styles.selected]}
                   >
                     <Text style={[styles.dayText, checked && styles.activeText]}>{day.getDate()}</Text>
-                  </TapScale>
+                  </PressFeedback>
                 );
               })}
             </View>
@@ -166,24 +180,24 @@ export function TabiCalendar({ title, value, minimum, maximum, onCancel, onConfi
 
       <View style={styles.actions}>
         {available(now) && (
-          <TapScale accessibilityRole="button" accessibilityLabel="Select today"
+          <PressFeedback accessibilityRole="button" accessibilityLabel="Select today"
             onPress={() => {
               pick(now);
               setMonth(monthAt(now));
               setChoosingMonth(false);
             }} surface={styles.button}>
             <Text style={styles.buttonText}>Today</Text>
-          </TapScale>
+          </PressFeedback>
         )}
         <View style={styles.endActions}>
-          <TapScale accessibilityRole="button" accessibilityLabel="Cancel date change"
+          <PressFeedback accessibilityRole="button" accessibilityLabel="Cancel date change"
             onPress={onCancel} surface={styles.button}>
             <Text style={styles.buttonText}>Cancel</Text>
-          </TapScale>
-          <TapScale accessibilityRole="button" disabled={!available(selected)} onPress={() => onConfirm(selected)}
+          </PressFeedback>
+          <PressFeedback accessibilityRole="button" disabled={!available(selected)} onPress={() => onConfirm(selected)}
             surface={[styles.button, styles.primary]}>
             <Text style={styles.buttonText}>Use date</Text>
-          </TapScale>
+          </PressFeedback>
         </View>
       </View>
     </View>
@@ -192,7 +206,7 @@ export function TabiCalendar({ title, value, minimum, maximum, onCancel, onConfi
 
 const styles = StyleSheet.create({
   panel: { gap: 10 },
-  title: { color: ink, fontSize: 22, fontWeight: '750' },
+  title: { color: ink, fontSize: 22, fontWeight: '700' },
   selection: { flexDirection: 'row', alignItems: 'center', gap: 9, padding: 10, borderRadius: 15, backgroundColor: tint },
   selectionIcon: { width: 35, height: 35, borderRadius: 11, backgroundColor: white,
     alignItems: 'center', justifyContent: 'center' },

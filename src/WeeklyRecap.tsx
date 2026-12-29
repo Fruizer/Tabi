@@ -1,127 +1,114 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import Animated, {
-  FadeIn, FadeInLeft, FadeInRight, ReduceMotion, useAnimatedStyle, useReducedMotion,
-  useSharedValue, withTiming,
-} from 'react-native-reanimated';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, { FadeInLeft, FadeInRight, ReduceMotion } from 'react-native-reanimated';
 import { categoryName } from './categories';
 import { readWeeklyRecap } from './ledger';
-import { easeOut, feedback, TapScale } from './motion';
+import { easeOut, feedback, PressFeedback } from './motion';
 import { dateFromKey, shiftDate } from './planning';
 import { amount, colors } from './presentation';
 import { localDateKey, schoolDayIndex } from './schoolWeek';
 import { line, tint } from './TabiUI';
+import { SwipeArea } from './SwipeArea';
 
 const { ink, green, muted, white, paper, lime } = colors;
 const dateFormat = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric' });
 type Recap = Awaited<ReturnType<typeof readWeeklyRecap>>;
-type Report = { key: string; recap: Recap; direction: number };
-
-const fade = FadeIn.duration(160).easing(easeOut);
-const fromPast = FadeInLeft.withInitialValues({ transform: [{ translateX: -12 }] }).duration(210).easing(easeOut);
-const fromFuture = FadeInRight.withInitialValues({ transform: [{ translateX: 12 }] }).duration(210).easing(easeOut);
+const fromOlder = FadeInLeft.withInitialValues({ opacity: 0.85, transform: [{ translateX: -8 }] })
+  .duration(145).easing(easeOut).reduceMotion(ReduceMotion.System);
+const fromNewer = FadeInRight.withInitialValues({ opacity: 0.85, transform: [{ translateX: 8 }] })
+  .duration(145).easing(easeOut).reduceMotion(ReduceMotion.System);
 
 export function WeeklyRecap({ date, onClose }: { date: Date; onClose: () => void }) {
   const [offset, setOffset] = useState(0);
-  const [visible, setVisible] = useState<Report | null>(null);
+  const [direction, setDirection] = useState<-1 | 0 | 1>(0);
+  const [reports, setReports] = useState<Record<string, Recap>>({});
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const cache = useRef(new Map<string, Recap>());
-  const reduce = useReducedMotion();
   const monday = shiftDate(date, offset * 7 - schoolDayIndex(date));
   const sunday = shiftDate(monday, 6);
   const weekKey = localDateKey(monday);
   const failed = failedKey === weekKey;
-  const stale = visible?.key !== weekKey;
+  const recap = reports[weekKey];
 
   useEffect(() => {
+    if (recap) return;
     let active = true;
-    function show(recap: Recap) {
+    void readWeeklyRecap(dateFromKey(weekKey)).then((report) => {
       if (!active) return;
       setFailedKey(null);
-      setVisible((previous) => previous?.key === weekKey ? previous : {
-        key: weekKey, recap, direction: previous ? weekKey.localeCompare(previous.key) : 0,
-      });
-    }
-
-    const cached = cache.current.get(weekKey);
-    if (cached) {
-      show(cached);
-    } else {
-      void readWeeklyRecap(dateFromKey(weekKey)).then((recap) => {
-        if (!active) return;
-        cache.current.set(weekKey, recap);
-        show(recap);
-      }).catch(() => { if (active) setFailedKey(weekKey); });
-    }
+      setReports((current) => ({ ...current, [weekKey]: report }));
+    }).catch(() => { if (active) setFailedKey(weekKey); });
     return () => { active = false; };
-  }, [attempt, weekKey]);
+  }, [attempt, recap, weekKey]);
 
-  function changeWeek(direction: number) {
-    if (direction > 0 && offset === 0) return;
+  const changeWeek = useCallback((step: -1 | 1) => {
+    if (step > 0 && offset === 0) return;
     feedback('select');
     setFailedKey(null);
-    setOffset((current) => Math.min(0, current + direction));
-  }
+    setDirection(step);
+    setOffset((current) => Math.min(0, current + step));
+  }, [offset]);
 
   return (
-    <Modal animationType="fade" onRequestClose={onClose} navigationBarTranslucent statusBarTranslucent>
-      <SafeAreaProvider>
-        <SafeAreaView style={styles.screen}>
-          <View style={styles.header}>
-            <View style={styles.titleRow}>
-              <Text accessibilityRole="header" style={styles.title}>Weekly recap</Text>
-              <TapScale accessibilityRole="button" onPress={onClose} surface={styles.done}>
-                <Text style={styles.doneLabel}>Done</Text>
-              </TapScale>
-            </View>
-            <View style={styles.navigator}>
-              <TapScale accessibilityRole="button" accessibilityLabel="Previous week"
-                onPress={() => changeWeek(-1)} surface={styles.arrow}>
-                <Ionicons name="chevron-back" size={20} color={green} importantForAccessibility="no" />
-              </TapScale>
-              <View style={styles.range}>
-                <Text style={styles.weekLabel} accessibilityLiveRegion="polite">
-                  {offset === 0 ? 'This week' : offset === -1 ? 'Last week' : `Week of ${dateFormat.format(monday)}`}
-                </Text>
-                <Text style={styles.small}>{dateFormat.format(monday)} – {dateFormat.format(sunday)}</Text>
+    <Modal onRequestClose={onClose} navigationBarTranslucent statusBarTranslucent>
+      <GestureHandlerRootView>
+        <SafeAreaProvider>
+          <SafeAreaView style={styles.screen}>
+            <SwipeArea next={offset < 0} onSwipe={changeWeek}>
+              <View style={styles.header}>
+                <View style={styles.titleRow}>
+                  <Text accessibilityRole="header" style={styles.title}>Weekly recap</Text>
+                  <PressFeedback accessibilityRole="button" onPress={onClose} surface={styles.done}>
+                    <Text style={styles.doneLabel}>Done</Text>
+                  </PressFeedback>
+                </View>
+                <View style={styles.navigator}>
+                  <PressFeedback accessibilityRole="button" accessibilityLabel="Previous week"
+                    onPress={() => changeWeek(-1)} surface={styles.arrow}>
+                    <Ionicons name="chevron-back" size={20} color={green} importantForAccessibility="no" />
+                  </PressFeedback>
+                  <View style={styles.range}>
+                    <Text style={styles.weekLabel} accessibilityLiveRegion="polite">
+                      {offset === 0 ? 'This week' : offset === -1 ? 'Last week' : `Week of ${dateFormat.format(monday)}`}
+                    </Text>
+                    <Text style={styles.small}>{dateFormat.format(monday)} – {dateFormat.format(sunday)}</Text>
+                  </View>
+                  <PressFeedback accessibilityRole="button" accessibilityLabel="Next week"
+                    accessibilityState={{ disabled: offset === 0 }} disabled={offset === 0}
+                    onPress={() => changeWeek(1)} surface={styles.arrow}>
+                    <Ionicons name="chevron-forward" size={20} color={green} importantForAccessibility="no" />
+                  </PressFeedback>
+                </View>
               </View>
-              <TapScale accessibilityRole="button" accessibilityLabel="Next week"
-                accessibilityState={{ disabled: offset === 0 }} disabled={offset === 0}
-                onPress={() => changeWeek(1)} surface={styles.arrow}>
-                <Ionicons name="chevron-forward" size={20} color={green} importantForAccessibility="no" />
-              </TapScale>
-            </View>
-          </View>
 
-          <View style={styles.body}>
-            {visible && (
-              <ScrollView key={visible.key} style={styles.scroller} contentContainerStyle={styles.content}
-                importantForAccessibility={stale ? 'no-hide-descendants' : 'auto'}
-                pointerEvents={stale ? 'none' : 'auto'}>
-                <Animated.View style={[styles.report, stale && styles.dimmed]}
-                  entering={reduce || visible.direction === 0 ? fade : visible.direction < 0 ? fromPast : fromFuture}>
-                  <RecapDetails recap={visible.recap} />
-                </Animated.View>
-              </ScrollView>
-            )}
-            {stale && (
-              <View style={styles.loading} pointerEvents={failed ? 'auto' : 'none'}>
-                {failed ? (
-                  <TapScale accessibilityRole="button" surface={styles.retry} onPress={() => {
-                    setFailedKey(null);
-                    setAttempt((value) => value + 1);
-                  }}>
-                    <Text style={styles.doneLabel}>Couldn’t load this week · Try again</Text>
-                  </TapScale>
-                ) : <ActivityIndicator accessibilityLabel="Loading weekly recap" color={green} />}
+              <View style={styles.body}>
+                {recap ? (
+                  <ScrollView key={weekKey} style={styles.scroller} contentContainerStyle={styles.content}>
+                    <Animated.View style={styles.report}
+                      entering={direction === 0 ? undefined : direction < 0 ? fromOlder : fromNewer}>
+                      <RecapDetails recap={recap} />
+                    </Animated.View>
+                  </ScrollView>
+                ) : (
+                  <View style={styles.loading}>
+                    {failed ? (
+                      <PressFeedback accessibilityRole="button" surface={styles.retry} onPress={() => {
+                        setFailedKey(null);
+                        setAttempt((value) => value + 1);
+                      }}>
+                        <Text style={styles.doneLabel}>Couldn’t load this week · Try again</Text>
+                      </PressFeedback>
+                    ) : <ActivityIndicator accessibilityLabel="Loading weekly recap" color={green} />}
+                  </View>
+                )}
               </View>
-            )}
-          </View>
-        </SafeAreaView>
-      </SafeAreaProvider>
+            </SwipeArea>
+          </SafeAreaView>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -169,16 +156,9 @@ function RecapDetails({ recap }: { recap: Recap }) {
 }
 
 function CategoryBar({ fraction }: { fraction: number }) {
-  const fill = useSharedValue(0);
-
-  useEffect(() => {
-    fill.set(withTiming(fraction, { duration: 230, easing: easeOut, reduceMotion: ReduceMotion.System }));
-  }, [fill, fraction]);
-
-  const animated = useAnimatedStyle(() => ({ transform: [{ scaleX: fill.get() }] }));
   return (
     <View style={styles.track} importantForAccessibility="no-hide-descendants">
-      <Animated.View style={[styles.bar, animated]} />
+      <View style={[styles.bar, { width: `${fraction * 100}%` }]} />
     </View>
   );
 }
@@ -211,9 +191,7 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 22,
     paddingTop: 16, paddingBottom: 26 },
   report: { gap: 16 },
-  dimmed: { opacity: 0.32 },
-  loading: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
-    alignItems: 'center', justifyContent: 'center' },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   retry: { borderRadius: 14, backgroundColor: white, padding: 14 },
   hero: { borderRadius: 23, backgroundColor: green, padding: 19, gap: 4 },
   heroLabel: { color: '#DFECDC', fontSize: 14, fontWeight: '600' },
@@ -229,5 +207,5 @@ const styles = StyleSheet.create({
   value: { fontSize: 14, color: ink, fontWeight: '700', fontVariant: ['tabular-nums'] },
   small: { color: muted, fontSize: 13, lineHeight: 18 },
   track: { height: 6, borderRadius: 3, backgroundColor: tint, overflow: 'hidden' },
-  bar: { height: '100%', width: '100%', borderRadius: 3, backgroundColor: green, transformOrigin: 'left center' },
+  bar: { height: '100%', borderRadius: 3, backgroundColor: green },
 });
