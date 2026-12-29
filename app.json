@@ -8,7 +8,8 @@
       "package": "com.lorenzoflores.tabi"
     },
     "plugins": [
-      "expo-sqlite"
+      "expo-sqlite",
+      "@react-native-community/datetimepicker"
     ]
   }
 }

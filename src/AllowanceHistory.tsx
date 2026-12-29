@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   allowanceBalance, readAllowanceHistory, readPeriodActivity,
-  type Activity, type AllowancePeriod,
+  type Activity, type AllowancePeriod, type Expense,
 } from './ledger';
-import { activityAmount, activityDate, activityLabels, amount, colors } from './presentation';
+import { amount, colors } from './presentation';
+import { ActivityRow, line, PageHeading } from './TabiUI';
 
 const { paper, ink, muted, green, white } = colors;
 const periodDate = new Intl.DateTimeFormat('en-PH', {
@@ -19,24 +20,30 @@ function periodLabel(period: AllowancePeriod) {
   return start === end ? start : `${start} – ${end}`;
 }
 
-export function AllowanceHistory({ onClose }: { onClose: () => void }) {
+type Props = {
+  periodId: number | null;
+  onSelectPeriod: (id: number | null) => void;
+  onEditExpense: (expense: Expense) => void;
+  revision: number;
+};
+
+export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revision }: Props) {
   const [periods, setPeriods] = useState<AllowancePeriod[] | null>(null);
-  const [selected, setSelected] = useState<AllowancePeriod | null>(null);
   const [entries, setEntries] = useState<Activity[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [request, setRequest] = useState(0);
+  const selected = periods?.find((period) => period.id === periodId);
 
   useEffect(() => {
     let active = true;
     async function load() {
       try {
-        if (selected) {
-          const activity = await readPeriodActivity(selected.id);
-          if (active) setEntries(activity);
-        } else {
-          const history = await readAllowanceHistory();
-          if (active) setPeriods(history);
-        }
+        const history = await readAllowanceHistory();
+        const activity = periodId === null ? null : await readPeriodActivity(periodId);
+        if (!active) return;
+        setPeriods(history);
+        setEntries(activity);
+        setFailed(false);
       } catch (error) {
         console.warn('Tabi could not read allowance history.', error);
         if (active) setFailed(true);
@@ -44,22 +51,12 @@ export function AllowanceHistory({ onClose }: { onClose: () => void }) {
     }
     void load();
     return () => { active = false; };
-  }, [request, selected]);
-
-  function back() {
-    if (!selected) {
-      onClose();
-      return;
-    }
-    setEntries(null);
-    setFailed(false);
-    setSelected(null);
-  }
+  }, [request, revision, periodId]);
 
   function openPeriod(period: AllowancePeriod) {
     setFailed(false);
     setEntries(null);
-    setSelected(period);
+    onSelectPeriod(period.id);
   }
 
   const unavailable = failed ? (
@@ -77,17 +74,18 @@ export function AllowanceHistory({ onClose }: { onClose: () => void }) {
   );
 
   return (
-    <Modal animationType="slide" navigationBarTranslucent onRequestClose={back} statusBarTranslucent>
-      <SafeAreaProvider>
-        <SafeAreaView style={styles.screen}>
-          <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.title}>{selected ? 'Allowance details' : 'Allowance history'}</Text>
-            <Pressable accessibilityRole="button" style={styles.control} onPress={back}>
-              <Text style={styles.controlLabel}>{selected ? 'Back' : 'Done'}</Text>
+    <View style={styles.screen}>
+      <View style={styles.header}>
+        {periodId !== null && (
+            <Pressable accessibilityRole="button" style={styles.back} onPress={() => onSelectPeriod(null)}>
+              <Ionicons name="chevron-back" color={green} size={18} importantForAccessibility="no" />
+              <Text style={styles.controlLabel}>History</Text>
             </Pressable>
-          </View>
-          {selected ? (
-            entries === null ? unavailable : (
+        )}
+        <PageHeading title={periodId === null ? 'History' : 'Allowance details'} />
+      </View>
+      {periodId !== null ? (
+            failed || entries === null || !selected ? unavailable : (
               <FlatList
                 contentContainerStyle={styles.list}
                 data={entries}
@@ -95,18 +93,14 @@ export function AllowanceHistory({ onClose }: { onClose: () => void }) {
                 ListHeaderComponent={<PeriodSummary period={selected} />}
                 ListEmptyComponent={<Text style={styles.stateText}>No expenses or extra baon recorded.</Text>}
                 renderItem={({ item }) => (
-                  <View style={styles.row}>
-                    <View style={styles.rowText}>
-                      <Text style={styles.rowTitle}>{activityLabels[item.kind]}</Text>
-                      <Text style={styles.secondary}>{activityDate.format(item.loggedAt)}</Text>
-                    </View>
-                    <Text style={styles.value}>{activityAmount(item)}</Text>
+                  <View style={styles.activityRow}>
+                    <ActivityRow entry={item} onEdit={onEditExpense} />
                   </View>
                 )}
               />
             )
           ) : (
-            periods === null ? unavailable : (
+            failed || periods === null ? unavailable : (
               <FlatList
                 contentContainerStyle={styles.list}
                 data={periods}
@@ -119,15 +113,14 @@ export function AllowanceHistory({ onClose }: { onClose: () => void }) {
                       <Text style={styles.rowTitle}>{item.closedAt === null ? 'Current allowance' : 'Closed allowance'}</Text>
                       <Text style={styles.secondary}>{periodLabel(item)}</Text>
                     </View>
-                    <Text style={styles.value}>{amount(allowanceBalance(item))} left</Text>
+                    <Text style={styles.value}>{amount(allowanceBalance(item))}</Text>
+                    <Ionicons name="chevron-forward" color={muted} size={16} importantForAccessibility="no" />
                   </Pressable>
                 )}
               />
             )
-          )}
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </Modal>
+      )}
+    </View>
   );
 }
 
@@ -155,19 +148,22 @@ function PeriodSummary({ period }: { period: AllowancePeriod }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: paper },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    gap: 10, paddingHorizontal: 22, paddingTop: 12, paddingBottom: 8 },
-  title: { color: ink, fontSize: 25, fontWeight: '700', flexShrink: 1 },
+  header: { width: '100%', maxWidth: 540, alignSelf: 'center', paddingHorizontal: 22,
+    paddingTop: 21, paddingBottom: 14 },
+  back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, gap: 4 },
   control: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 12 },
   controlLabel: { color: green, fontSize: 15, fontWeight: '700' },
   list: { width: '100%', maxWidth: 540, alignSelf: 'center', paddingHorizontal: 22, paddingBottom: 24, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: white, borderRadius: 16,
-    paddingHorizontal: 14, paddingVertical: 13, gap: 8 },
+    paddingHorizontal: 14, paddingVertical: 13, gap: 8,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: line },
   rowText: { flex: 1, gap: 4 },
   rowTitle: { color: ink, fontSize: 15, fontWeight: '600' },
   secondary: { color: muted, fontSize: 14 },
   value: { color: ink, fontSize: 15, fontWeight: '700', flexShrink: 1, textAlign: 'right',
     fontVariant: ['tabular-nums'] },
+  activityRow: { backgroundColor: white, borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: line },
   pressed: { opacity: 0.75 },
   summary: { gap: 10, paddingVertical: 8 },
   summaryRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },

@@ -26,6 +26,15 @@ export function amount(cents: number) {
   return (cents % 100 === 0 ? wholePesos : pesosAndCentavos).format(cents / 100);
 }
 
+export function parseAmount(draft: string) {
+  const normalized = draft.trim().replace(',', '.');
+  if (!/^(?:[0-9]{1,7}(?:\.[0-9]{0,2})?|\.[0-9]{1,2})$/.test(normalized)) {
+    return null;
+  }
+  const [pesos, centavos = ''] = normalized.split('.');
+  return Number(pesos) * 100 + Number(centavos.padEnd(2, '0'));
+}
+
 export function activityAmount(entry: Activity) {
   return entry.kind === 'baon' ? `+${amount(entry.cents)}` : amount(-entry.cents);
 }

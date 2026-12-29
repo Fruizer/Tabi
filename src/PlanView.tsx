@@ -1,0 +1,105 @@
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import type { Today } from './ledger';
+import { schoolDays } from './schoolWeek';
+import { activityLabels, amount, colors } from './presentation';
+import { line, PageHeading } from './TabiUI';
+
+const { white, ink, muted, green } = colors;
+export type PlanAction = 'allowance' | 'newAllowance' | 'topUp' | 'schedule' | 'quickAdd';
+
+type Props = {
+  today: Today | null;
+  balance: number | null;
+  reservedToday: number;
+  disabled: boolean;
+  onAction: (action: PlanAction) => void;
+};
+
+export function PlanView({ today, balance, reservedToday, disabled, onAction }: Props) {
+  const period = today?.period;
+  const schedule = today?.fareSchedule;
+  const onsite = schoolDays.filter((_, index) => schedule?.onsiteDays.includes(index))
+    .map((day) => day.slice(0, 3)).join(', ');
+  const amounts = (['lunch', 'pamasahe'] as const).flatMap((kind) => {
+    const cents = today?.quickAdd[kind];
+    return cents == null ? [] : [`${activityLabels[kind]} ${amount(cents)}`];
+  });
+
+  function action(label: string, form: PlanAction, divided = false) {
+    return (
+      <Pressable accessibilityRole="button" disabled={disabled}
+        onPress={() => onAction(form)}
+        style={({ pressed }) => [styles.action, divided && styles.divided, pressed && styles.pressed]}>
+        <Text style={styles.actionLabel}>{label}</Text>
+        <Ionicons name="chevron-forward" color={muted} size={16} importantForAccessibility="no" />
+      </Pressable>
+    );
+  }
+
+  return (
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
+      <PageHeading title="Plan" />
+      <View style={styles.section}>
+        <Text accessibilityRole="header" style={styles.heading}>Allowance</Text>
+        <View style={styles.group}>
+          {period ? (
+            <>
+              <View style={styles.summary}>
+                <Text style={styles.balance}>{amount(balance ?? 0)} left</Text>
+                <Text style={styles.secondary}>{amount(period.startingCents + period.carriedCents)} to start · {amount(period.spent)} spent</Text>
+                {period.addedCents > 0 && <Text style={styles.secondary}>{amount(period.addedCents)} extra baon</Text>}
+              </View>
+              {action('Add baon', 'topUp', true)}
+              {action('Edit starting allowance', 'allowance', true)}
+              {action('Start new allowance', 'newAllowance', true)}
+            </>
+          ) : action('Set allowance', 'allowance')}
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text accessibilityRole="header" style={styles.heading}>Pamasahe</Text>
+        <View style={styles.group}>
+          <View style={styles.summary}>
+            <Text style={styles.summaryTitle}>{onsite || 'School days'}</Text>
+            <Text style={styles.secondary}>
+              {onsite && schedule ? `${amount(schedule.fareCents)} per school day · ${amount(reservedToday)} set aside today`
+                : 'Choose the days you need to set aside fare.'}
+            </Text>
+          </View>
+          {action(onsite ? 'Edit school days and fare' : 'Set school days and fare', 'schedule', true)}
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text accessibilityRole="header" style={styles.heading}>Quick add</Text>
+        <View style={styles.group}>
+          <View style={styles.summary}>
+            <Text style={styles.secondary}>{amounts.length > 0 ? amounts.join(' · ') : 'Save your usual amounts for one-tap logging on Today.'}</Text>
+          </View>
+          {action(amounts.length > 0 ? 'Edit usual amounts' : 'Set usual amounts', 'quickAdd', true)}
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: { flex: 1 },
+  page: { width: '100%', maxWidth: 540, alignSelf: 'center', paddingHorizontal: 22,
+    paddingTop: 21, paddingBottom: 26, gap: 21 },
+  section: { gap: 9 },
+  heading: { color: ink, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 },
+  group: { backgroundColor: white, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth, borderColor: line },
+  summary: { padding: 15, gap: 4 },
+  balance: { color: ink, fontSize: 25, fontWeight: '700', letterSpacing: -0.5,
+    fontVariant: ['tabular-nums'] },
+  summaryTitle: { color: ink, fontSize: 16, fontWeight: '700' },
+  secondary: { color: muted, fontSize: 14, lineHeight: 20 },
+  action: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    minHeight: 49, paddingHorizontal: 15, paddingVertical: 10, gap: 12 },
+  actionLabel: { color: green, fontSize: 15, fontWeight: '600', flexShrink: 1 },
+  divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: line },
+  pressed: { opacity: 0.7 },
+});
