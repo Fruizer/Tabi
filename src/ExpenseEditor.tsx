@@ -5,7 +5,8 @@ import {
 } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { deleteExpense, updateExpense, type Expense } from './ledger';
-import { activityLabels, colors, parseAmount } from './presentation';
+import { activityLabel, colors, parseAmount } from './presentation';
+import { PocketPicker } from './TabiUI';
 
 const { paper, ink, green, lime, white } = colors;
 const dateLabel = new Intl.DateTimeFormat('en-PH', {
@@ -21,11 +22,12 @@ type Props = {
 export function ExpenseEditor({ expense, onClose, onChanged }: Props) {
   const [draft, setDraft] = useState(String(expense.cents / 100));
   const [date, setDate] = useState(() => new Date(expense.loggedAt));
+  const [pocket, setPocket] = useState(expense.pocket);
   const [showPicker, setShowPicker] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
-  const label = activityLabels[expense.kind];
+  const label = activityLabel(expense);
 
   function changeDate() {
     Keyboard.dismiss();
@@ -67,7 +69,7 @@ export function ExpenseEditor({ expense, onClose, onChanged }: Props) {
       setError('Enter an amount above ₱0 with up to two decimal places.');
       return;
     }
-    void change(() => updateExpense(expense, cents, date), 'Couldn’t save the changes. Try again.');
+    void change(() => updateExpense(expense, cents, date, pocket), 'Couldn’t save the changes. Try again.');
   }
 
   function confirmDelete() {
@@ -103,6 +105,8 @@ export function ExpenseEditor({ expense, onClose, onChanged }: Props) {
               style={styles.input}
               value={draft}
             />
+            <Text style={styles.label}>Paid from</Text>
+            <PocketPicker pocket={pocket} onChange={setPocket} disabled={saving} />
             <Text style={styles.label}>Date paid</Text>
             <Pressable
               accessibilityRole="button"

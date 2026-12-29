@@ -8,5 +8,12 @@ export const expenseLabels = {
   other: 'Other',
 };
 
-export type ExpenseKind = keyof typeof expenseLabels;
-export const expenseKinds = Object.keys(expenseLabels) as ExpenseKind[];
+export type BuiltInCategory = keyof typeof expenseLabels;
+export type ExpenseKind = BuiltInCategory | `custom:${number}`;
+export type Category = { kind: ExpenseKind; name: string };
+export const expenseKinds = Object.keys(expenseLabels) as BuiltInCategory[];
+export const builtInCategories: Category[] = expenseKinds.map((kind) => ({ kind, name: expenseLabels[kind] }));
+
+export function categoryName(kind: ExpenseKind, customName?: string | null) {
+  return customName ?? expenseLabels[kind as BuiltInCategory] ?? 'Custom expense';
+}

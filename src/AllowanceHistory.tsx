@@ -7,6 +7,9 @@ import {
 } from './ledger';
 import { amount, colors } from './presentation';
 import { ActivityRow, line, PageHeading } from './TabiUI';
+import type { Category, ExpenseKind } from './categories';
+import { localDateKey } from './schoolWeek';
+import { Action, DateField, ToolDialog } from './PlannerTools';
 
 const { paper, ink, muted, green, white } = colors;
 const periodDate = new Intl.DateTimeFormat('en-PH', {
@@ -25,14 +28,25 @@ type Props = {
   onSelectPeriod: (id: number | null) => void;
   onEditExpense: (expense: Expense) => void;
   revision: number;
+  categories: Category[];
+  onRecap: () => void;
 };
 
-export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revision }: Props) {
+export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revision, categories, onRecap }: Props) {
   const [periods, setPeriods] = useState<AllowancePeriod[] | null>(null);
   const [entries, setEntries] = useState<Activity[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [request, setRequest] = useState(0);
+  const [showFilters, setShowFilters] = useState(false);
+  const [category, setCategory] = useState<ExpenseKind | null>(null);
+  const [from, setFrom] = useState<string | null>(null);
+  const [through, setThrough] = useState<string | null>(null);
   const selected = periods?.find((period) => period.id === periodId);
+  const filtered = entries?.filter((entry) => {
+    const day = localDateKey(new Date(entry.loggedAt));
+    return (category === null || category === entry.kind) && (!from || day >= from) && (!through || day <= through);
+  });
+  const filterCount = Number(category !== null) + Number(from !== null) + Number(through !== null);
 
   useEffect(() => {
     let active = true;
@@ -56,7 +70,14 @@ export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revi
   function openPeriod(period: AllowancePeriod) {
     setFailed(false);
     setEntries(null);
+    clearFilters();
     onSelectPeriod(period.id);
+  }
+
+  function clearFilters() {
+    setCategory(null);
+    setFrom(null);
+    setThrough(null);
   }
 
   const unavailable = failed ? (
@@ -83,15 +104,25 @@ export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revi
             </Pressable>
         )}
         <PageHeading title={periodId === null ? 'History' : 'Allowance details'} />
+        <Pressable accessibilityRole="button" style={styles.back}
+          onPress={periodId === null ? onRecap : () => setShowFilters(true)}>
+          <Ionicons name={periodId === null ? 'bar-chart-outline' : 'filter-outline'} color={green} size={18}
+            importantForAccessibility="no" />
+          <Text style={styles.controlLabel}>
+            {periodId === null ? 'Weekly recap' : `Filter activity${filterCount ? ` (${filterCount})` : ''}`}
+          </Text>
+        </Pressable>
       </View>
       {periodId !== null ? (
             failed || entries === null || !selected ? unavailable : (
               <FlatList
                 contentContainerStyle={styles.list}
-                data={entries}
+                data={filtered}
                 keyExtractor={(entry) => `${entry.kind}-${entry.id}`}
                 ListHeaderComponent={<PeriodSummary period={selected} />}
-                ListEmptyComponent={<Text style={styles.stateText}>No expenses or extra baon recorded.</Text>}
+                ListEmptyComponent={<Text style={styles.stateText}>
+                  {filterCount ? 'No entries match these filters.' : 'No activity recorded.'}
+                </Text>}
                 renderItem={({ item }) => (
                   <View style={styles.activityRow}>
                     <ActivityRow entry={item} onEdit={onEditExpense} />
@@ -119,6 +150,17 @@ export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revi
                 )}
               />
             )
+      )}
+      {showFilters && (
+        <ToolDialog title="Filter activity" onClose={() => setShowFilters(false)}>
+          <DateField label="From" value={from} onChange={setFrom} maximum={through ? new Date(`${through}T23:59:59`) : undefined} />
+          <DateField label="Through" value={through} onChange={setThrough} minimum={from ? new Date(`${from}T00:00:00`) : undefined} />
+          <Action label={category === null ? '✓ All categories' : 'All categories'} onPress={() => setCategory(null)} />
+          {categories.map(({ kind, name }) => (
+            <Action key={kind} label={category === kind ? `✓ ${name}` : name} onPress={() => setCategory(kind)} />
+          ))}
+          <Action label="Clear filters" disabled={!filterCount} onPress={clearFilters} />
+        </ToolDialog>
       )}
     </View>
   );

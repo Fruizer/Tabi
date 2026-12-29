@@ -1,3 +1,5 @@
+import { shiftDate, type SchoolException } from './planning';
+
 export type FareSchedule = {
   fareCents: number;
   onsiteDays: number[];
@@ -26,24 +28,27 @@ export function fareForDay(schedule: FareSchedule, day: number) {
   return schedule.dayFares[day] ?? schedule.fareCents;
 }
 
-export function fareReserve(
-  date: Date, schedule: FareSchedule | null, farePaidToday: number, campusOverride: CampusOverride | null,
-) {
-  if (!schedule) {
-    return { reserved: 0, reservedToday: 0 };
-  }
+export function plannedFare(date: Date, schedule: FareSchedule | null, exceptions: SchoolException[]) {
+  const exception = exceptions.find((entry) => entry.dateKey === localDateKey(date));
+  if (exception?.mode === 'release') return 0;
+  if (exception?.mode === 'extra') return exception.fareCents ?? 0;
+  const weekday = schoolDayIndex(date);
+  return schedule?.onsiteDays.includes(weekday) ? fareForDay(schedule, weekday) : 0;
+}
 
-  const today = schoolDayIndex(date);
-  const reservedLater = schedule.onsiteDays.reduce((total, day) =>
-    day > today ? total + fareForDay(schedule, day) : total, 0);
-  const reservedToday = schedule.onsiteDays.includes(today) && campusOverride !== 'release'
-    ? Math.max(0, fareForDay(schedule, today) - farePaidToday)
-    : 0;
+export function fareReserve(
+  date: Date, schedule: FareSchedule | null, farePaidToday: number, exceptions: SchoolException[],
+) {
+  let reservedLater = 0;
+  for (let offset = 1; offset < 7 - schoolDayIndex(date); offset++) {
+    reservedLater += plannedFare(shiftDate(date, offset), schedule, exceptions);
+  }
+  const reservedToday = Math.max(0, plannedFare(date, schedule, exceptions) - farePaidToday);
   return { reserved: reservedToday + reservedLater, reservedToday };
 }
 
-export function previewPurchase(balance: number, reserved: number, price: number) {
+export function previewPurchase(balance: number, reserved: number, price: number, setAside = 0) {
   const balanceAfter = balance - price;
-  const freeAfter = balanceAfter - reserved;
-  return { balanceAfter, freeAfter, fareShortfall: reserved > 0 ? Math.max(0, -freeAfter) : 0 };
+  const freeAfter = balanceAfter - reserved - setAside;
+  return { balanceAfter, freeAfter, fareShortfall: reserved > 0 ? Math.max(0, reserved - balanceAfter) : 0 };
 }

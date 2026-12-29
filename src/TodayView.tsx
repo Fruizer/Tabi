@@ -3,6 +3,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Expense, Today } from './ledger';
 import { amount, colors } from './presentation';
 import { ActivityRow, line, PageHeading } from './TabiUI';
+import { dateFromKey, daysBetween } from './planning';
 
 const { white, ink, muted, lime, green } = colors;
 type Props = {
@@ -10,6 +11,7 @@ type Props = {
   today: Today | null;
   balance: number | null;
   reserved: number;
+  otherReserved: number;
   loading: boolean;
   saving: boolean;
   onLog: () => void;
@@ -18,15 +20,18 @@ type Props = {
   onEdit: (expense: Expense) => void;
   onSetup: () => void;
   onRetry: () => void;
+  onNoSpend: (checked: boolean) => void;
 };
 
 export function TodayView({
-  date, today, balance, reserved, loading, saving, onLog, onPreview,
-  onBalanceCheck, onEdit, onSetup, onRetry,
+  date, today, balance, reserved, otherReserved, loading, saving, onLog, onPreview,
+  onBalanceCheck, onEdit, onSetup, onRetry, onNoSpend,
 }: Props) {
   const recent = today?.recent.slice(0, 3) ?? [];
   const disabled = loading || saving;
-  const freeToSpend = balance === null ? null : balance - reserved;
+  const freeToSpend = balance === null ? null : balance - reserved - otherReserved;
+  const nextBaon = today?.period?.nextBaonOn;
+  const days = nextBaon && today ? daysBetween(today.dateKey, nextBaon) : null;
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
       <PageHeading title="Today" subtitle={date} />
@@ -55,14 +60,23 @@ export function TodayView({
             <Text accessibilityLiveRegion="polite" adjustsFontSizeToFit numberOfLines={1} style={styles.walletAmount}>
               {amount(Math.max(0, freeToSpend))}
             </Text>
-            {reserved > 0 && (
+            {(reserved > 0 || otherReserved > 0) && (
               <Text style={styles.walletBreakdown}>
-                {amount(balance ?? 0)} balance − {amount(reserved)} set aside for fare
+                {amount(balance ?? 0)} balance
+                {reserved > 0 ? ` − ${amount(reserved)} fare` : ''}
+                {otherReserved > 0 ? ` − ${amount(otherReserved)} set aside` : ''}
               </Text>
             )}
             {freeToSpend < 0 && (
               <Text style={styles.shortfall}>
-                {amount(-freeToSpend)} {reserved > 0 ? 'short for your fare reserve' : 'over your allowance'}
+                {amount(-freeToSpend)} {reserved + otherReserved > 0 ? 'short after set-asides' : 'over your allowance'}
+              </Text>
+            )}
+            {nextBaon && days !== null && (
+              <Text style={styles.walletBreakdown}>
+                {days > 0
+                  ? `${amount(Math.floor(Math.max(0, freeToSpend) / days))} a day until ${dateFromKey(nextBaon).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}`
+                  : days === 0 ? 'Next baon is due today' : 'Your next baon date has passed'}
               </Text>
             )}
           </>
@@ -104,6 +118,15 @@ export function TodayView({
           </View>
         </View>
       )}
+      {today?.period && !today.spentToday && (
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: today.noSpend, disabled }}
+          disabled={disabled} onPress={() => onNoSpend(!today.noSpend)}
+          style={({ pressed }) => [styles.noSpend, pressed && styles.pressed]}>
+          <Ionicons name={today.noSpend ? 'checkmark-circle' : 'ellipse-outline'} color={green} size={19}
+            importantForAccessibility="no" />
+          <Text style={styles.textButton}>{today.noSpend ? 'No spend checked in' : 'No spend today'}</Text>
+        </Pressable>
+      )}
     </ScrollView>
   );
 }
@@ -132,6 +155,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, backgroundColor: lime },
   logLabel: { color: ink, fontSize: 16, fontWeight: '700', flexShrink: 1 },
   textButton: { color: green, fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  noSpend: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46 },
   activityGroup: { backgroundColor: white, borderWidth: StyleSheet.hairlineWidth,
     borderColor: line, borderRadius: 17 },
   pressed: { opacity: 0.72 },

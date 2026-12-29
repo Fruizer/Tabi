@@ -2,7 +2,8 @@ import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Activity, Expense } from './ledger';
-import { activityAmount, activityDate, activityLabels, amount, colors } from './presentation';
+import { activityAmount, activityDate, activityLabel, amount, colors } from './presentation';
+import { pocketLabels, type Pocket } from './planning';
 
 const { green, ink, muted, white } = colors;
 export const line = '#E5E7DD';
@@ -52,7 +53,23 @@ export function TabBar({ selected, onSelect }: { selected: Tab; onSelect: (tab: 
   );
 }
 
-const activityIcons: Record<Activity['kind'], Icon> = {
+export function PocketPicker({ pocket, onChange, disabled }: {
+  pocket: Pocket; onChange: (pocket: Pocket) => void; disabled?: boolean;
+}) {
+  return (
+    <View accessibilityRole="radiogroup" style={styles.pocketRow}>
+      {(['cash', 'gcash'] as const).map((value) => (
+        <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: pocket === value, disabled }}
+          disabled={disabled} onPress={() => onChange(value)}
+          style={[styles.pocketChoice, pocket === value && styles.tabSelected]}>
+          <Text style={pocket === value ? styles.activeLabel : styles.rowLabel}>{pocketLabels[value]}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+const activityIcons: Partial<Record<Activity['kind'], Icon>> = {
   lunch: 'restaurant-outline',
   pamasahe: 'bus-outline',
   snacks: 'cafe-outline',
@@ -62,6 +79,7 @@ const activityIcons: Record<Activity['kind'], Icon> = {
   other: 'cart-outline',
   baon: 'add-outline',
   correction: 'options-outline',
+  transfer: 'swap-horizontal-outline',
 };
 
 export function ActivityRow({ entry, onEdit, divided = false }: {
@@ -69,26 +87,31 @@ export function ActivityRow({ entry, onEdit, divided = false }: {
   onEdit?: (expense: Expense) => void;
   divided?: boolean;
 }) {
-  const editable = entry.kind !== 'baon' && entry.kind !== 'correction' && onEdit;
+  const editable = entry.kind !== 'baon' && entry.kind !== 'correction' && entry.kind !== 'transfer' && onEdit;
+  const label = activityLabel(entry);
   const rowStyle = [styles.row, divided && styles.divided];
   const content = (
     <>
       <View style={styles.rowIcon}>
-        <Ionicons name={activityIcons[entry.kind]} size={18} color={green} importantForAccessibility="no" />
+        <Ionicons name={activityIcons[entry.kind] ?? 'pricetag-outline'} size={18} color={green} importantForAccessibility="no" />
       </View>
       <View style={styles.rowCopy}>
-        <Text style={styles.rowLabel}>{activityLabels[entry.kind]}</Text>
-        <Text style={styles.rowMeta}>{activityDate.format(entry.loggedAt)}</Text>
+        <Text style={styles.rowLabel}>{label}</Text>
+        <Text style={styles.rowMeta}>
+          {activityDate.format(entry.loggedAt)}{'pocket' in entry && entry.kind !== 'transfer' ? ` · ${pocketLabels[entry.pocket]}` : ''}
+        </Text>
       </View>
       <Text style={[styles.rowAmount, entry.kind === 'baon' && styles.activeLabel]}>{activityAmount(entry)}</Text>
       {editable && <Ionicons name="chevron-forward" color={muted} size={15} importantForAccessibility="no" />}
     </>
   );
-  if (entry.kind === 'baon' || entry.kind === 'correction' || !onEdit) return <View style={rowStyle}>{content}</View>;
+  if (entry.kind === 'baon' || entry.kind === 'correction' || entry.kind === 'transfer' || !onEdit) {
+    return <View style={rowStyle}>{content}</View>;
+  }
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Edit ${entry.kind}, ${amount(entry.cents)}, ${activityDate.format(entry.loggedAt)}`}
+      accessibilityLabel={`Edit ${label}, ${amount(entry.cents)}, ${activityDate.format(entry.loggedAt)}`}
       onPress={() => onEdit(entry)}
       style={({ pressed }) => [...rowStyle, pressed && styles.pressed]}
     >
@@ -109,6 +132,9 @@ const styles = StyleSheet.create({
   tabLabel: { color: muted, fontSize: 12, fontWeight: '500' },
   activeLabel: { color: green, fontWeight: '700' },
   pressed: { opacity: 0.7 },
+  pocketRow: { flexDirection: 'row', gap: 8 },
+  pocketChoice: { flex: 1, minHeight: 46, alignItems: 'center', justifyContent: 'center',
+    borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, borderColor: line },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 14,
     gap: 10, minHeight: 60 },
   divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: line },

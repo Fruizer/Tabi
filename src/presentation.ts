@@ -1,5 +1,6 @@
 import type { Activity } from './ledger';
-import { expenseLabels } from './categories';
+import { categoryName, expenseLabels } from './categories';
+import { pocketLabels } from './planning';
 
 export const colors = {
   paper: '#F7F5ED',
@@ -11,6 +12,12 @@ export const colors = {
 };
 
 export const activityLabels = { ...expenseLabels, baon: 'Extra baon', correction: 'Balance correction' };
+
+export function activityLabel(entry: Activity) {
+  if (entry.kind === 'transfer') return `${pocketLabels[entry.pocket]} → ${pocketLabels[entry.pocket === 'cash' ? 'gcash' : 'cash']}`;
+  if (entry.kind === 'baon' || entry.kind === 'correction') return activityLabels[entry.kind];
+  return categoryName(entry.kind, entry.categoryName);
+}
 
 export const activityDate = new Intl.DateTimeFormat('en-PH', {
   month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -37,6 +44,7 @@ export function parseAmount(draft: string) {
 }
 
 export function activityAmount(entry: Activity) {
+  if (entry.kind === 'transfer') return amount(entry.cents);
   if (entry.kind === 'baon' || entry.kind === 'correction') {
     return entry.cents > 0 ? `+${amount(entry.cents)}` : amount(entry.cents);
   }

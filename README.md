@@ -1,34 +1,61 @@
 # Tabi
 
-Tabi is a personal Android allowance tracker. Today shows your remaining allowance and how much is free to spend after setting aside pamasahe.
+*Tabi muna ang pamasahe.*
 
-## Preview on your Android phone
+Tabi is an offline Android allowance planner for Filipino students. Log what you spend, set aside money for school and ipon, and see what’s free to spend until your next baon.
 
-1. Install [Expo Go](https://expo.dev/go) on your phone and connect it to the same Wi-Fi as your computer.
-2. In this folder, run `npm ci` the first time, then `npm start`.
-3. Open Expo Go, tap **Scan QR code**, and scan the code in the terminal. Keep the terminal running while you preview.
+## Try it on Android
 
-**Today** shows what you can spend, a **Log an expense** button, and up to three recent entries. **Plan** has allowance and school fare settings. **History** shows the activity for each allowance period.
+Install Node.js and npm, then run these commands.
 
-Use **Kaya pa ba?** on Today to enter a price and preview the balance and fare coverage after buying it. Use **Balance check** to compare your actual money with Tabi’s recorded balance. You can log a missing expense or save the difference as a separate balance correction.
+```sh
+git clone https://github.com/Fruizer/Tabi.git
+cd Tabi
+npm ci
+npm start
+```
 
-In **Plan**, use **Start new allowance** when your next baon arrives. You can carry a positive balance into the new period and view old periods in **History**. **Add baon** records extra money in the current period. **Edit starting allowance** corrects the original starting baon.
+Install [Expo Go](https://expo.dev/go) on your phone. Connect the phone and computer to the same Wi-Fi, then scan the terminal QR code in Expo Go. Keep the terminal running while you preview.
 
-Tap an expense on Today or in **History** to change its amount or date, or to delete it. When you change the date, Tabi files the expense under the allowance period for that day and updates any carryover from the affected periods.
+## Using Tabi
 
-On **Today**, tap **Log an expense**, choose a category, and confirm the amount. Use **Set usual amounts** in that same form to save prices for lunch, pamasahe, snacks, printing, load, ambagan, and other expenses. Tabi fills in the saved price when you pick a category, and you can change it before logging. Tap **Undo** in the confirmation to remove the expense you just added and restore the affected totals.
+| Tab | What you can do |
+| --- | --- |
+| **Today** | See what’s free to spend and your suggested daily pace. Log an expense, preview a purchase with **Kaya pa ba?**, check your actual balance, or mark a no-spend day. |
+| **Plan** | Manage allowance periods, extra baon, next baon date, school schedules and fares, reserves and ipon goals, Cash and GCash, custom categories, and backups. |
+| **History** | Review current and past allowance periods, see a weekly recap, and filter activity by category or date. |
 
-In **Plan**, under **Pamasahe**, tap **Set school days and fare** and enter your usual total fare per onsite day, including your trip home. Set different fares for selected days if needed. Today reserves fare for the remaining school days. If plans change on a school day, use **No campus today** to release the unused fare or keep it as a buffer.
+### Set up your allowance
 
-Each logged ride lowers your balance. It also uses up to the amount still reserved for that day. For example, logging an ₱80 ride against ₱80 of reserved fare lowers both by ₱80, so your free-to-spend amount stays the same. Any extra fare, or fare on an unscheduled day, comes out of what’s free to spend.
+1. Tap **Set allowance** and enter your starting baon. Starting baon goes into your Cash pocket.
+2. In **Plan → Pamasahe**, pick your usual school days and set the total fare for each day, including the trip home. The schedule repeats weekly.
+3. In **Plan → Manage**, set your **Next baon date**. Today divides your free-to-spend amount across the calendar days before that date.
 
-Expo Go needs a connection to your computer to load the preview. Once Tabi is open, logging and saving work offline. Close and reopen the project while the server is reachable again to see your saved records. The Expo Go preview has its own SQLite database.
+When you get extra money, use **Add baon** in the current period. When a new allowance arrives, use **Start new allowance** and choose whether to carry over a positive balance. The closed period appears in History.
 
-## Make it your own
+### Spend and plan
 
-- `App.tsx` coordinates the screens and amount dialogs. `src/TodayView.tsx`, `src/PlanView.tsx`, and `src/AllowanceHistory.tsx` define the three tabs.
-- `src/ledger.ts` saves allowance periods, expenses, extra baon, and the repeating school schedule with Expo SQLite. Amounts are stored as whole centavos.
+- **Log an expense** opens the category, pocket, and amount together. Save usual prices in the same form to prefill them next time. Each log offers **Undo**.
+- **Kaya pa ba?** previews your balance and fare coverage after a possible purchase.
+- **Balance check** compares the money you actually have with Tabi’s recorded balance. Log a missing expense or save a separate balance correction.
+- **No campus today** releases unused fare for the day or keeps it as a buffer. **School exceptions** lets you plan for an online class, cancellation, or extra campus day in advance.
+- **Reserves and Ipon** earmarks money for an upcoming cost or a savings goal. **Cash and GCash** shows where your money is and records transfers between pockets.
 
-## Original standalone Android build
+For example, ₱870 in your allowance with ₱320 reserved for fare and ₱100 set aside for ipon leaves **₱450 free to spend**. Logging an ₱80 ride already covered by the fare reserve lowers both the balance and the reserve by ₱80, so ₱450 stays free to spend.
 
-The original Android build runs independently on Android 8.0 or later and has its own saved entries. With JDK 17 and Android SDK 35, run `.\gradlew.bat assembleDebug` to build it. Gradle writes the APK to `app/build/outputs/apk/debug/app-debug.apk`.
+### Review and back up
+
+Tap a spending entry on Today or in History to edit its amount, date, or pocket, or to delete it. Backdating moves the expense to its allowance period and updates any affected carryover. **Weekly recap** shows spending by category, planned vs. paid fare, carryover, and no-spend check-ins. Planned fare uses your current timetable and saved exceptions.
+
+To move your data to another phone, open **Plan → Backup and restore** and export a JSON backup to a folder. On the other phone, choose that file to restore it. Confirming a restore replaces that phone’s Tabi records.
+
+## Project notes
+
+The active app uses Expo, React Native, TypeScript, and SQLite. Records live on the device, and money is stored as whole centavos. Expo Go connects to the preview server to load the app. Once open, you can log expenses and save changes offline.
+
+- `App.tsx` coordinates the tabs and expense forms.
+- `src/ledger.ts` handles transactions, allowance periods, and data migrations.
+- `src/PlannerTools.tsx`, `src/WeeklyRecap.tsx`, and `src/backup.ts` handle planning tools, reports, and backup files.
+- Run `npm run typecheck` to check TypeScript.
+
+The original standalone Android prototype lives in `app/` and has a separate ledger. With JDK 17 and Android SDK 35, `.\gradlew.bat assembleDebug` builds that prototype to `app/build/outputs/apk/debug/app-debug.apk`.

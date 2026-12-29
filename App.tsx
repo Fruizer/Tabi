@@ -7,18 +7,21 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import {
   addBaon, allowanceBalance, logExpense, readToday, recordBalanceCorrection, setAllowance,
-  setCampusOverride, setFareSchedule, setQuickAdd, startNewAllowance, undoExpense,
+  setCampusOverride, setFareSchedule, setNoSpend, setQuickAdd, startNewAllowance, undoExpense,
   type Expense, type QuickAddAmounts, type Today,
 } from './src/ledger';
-import { expenseKinds, expenseLabels, type ExpenseKind } from './src/categories';
+import { builtInCategories, categoryName, type ExpenseKind } from './src/categories';
 import { AllowanceHistory } from './src/AllowanceHistory';
 import { ExpenseEditor } from './src/ExpenseEditor';
 import { PlanView } from './src/PlanView';
-import { TabBar, type Tab } from './src/TabiUI';
+import { PocketPicker, TabBar, type Tab } from './src/TabiUI';
 import { TodayView } from './src/TodayView';
 import { fareReserve, localDateKey, previewPurchase, schoolDayIndex, schoolDays,
   type CampusOverride, type FareSchedule } from './src/schoolWeek';
-import { activityLabels, amount, colors, parseAmount } from './src/presentation';
+import { amount, colors, parseAmount } from './src/presentation';
+import { PlannerTools, type PlannerTool } from './src/PlannerTools';
+import type { Pocket } from './src/planning';
+import { WeeklyRecap } from './src/WeeklyRecap';
 
 const { paper, ink, muted, green, lime, white } = colors;
 
@@ -46,6 +49,9 @@ function Tabi() {
   const [form, setForm] = useState<Form | null>(null);
   const [draft, setDraft] = useState('');
   const [expenseKind, setExpenseKind] = useState<ExpenseKind | null>(null);
+  const [pocket, setPocket] = useState<Pocket>('cash');
+  const [plannerTool, setPlannerTool] = useState<PlannerTool | null>(null);
+  const [recapOpen, setRecapOpen] = useState(false);
   const [expenseAmountEdited, setExpenseAmountEdited] = useState(false);
   const [carryBalance, setCarryBalance] = useState(false);
   const [tab, setTab] = useState<Tab>('today');
@@ -134,10 +140,12 @@ function Tabi() {
   const fareSchedule = today?.fareSchedule ?? null;
   const farePaidToday = today?.dateKey === dateKey ? today.farePaidToday : 0;
   const campusOverride = today?.dateKey === dateKey ? today.campusOverride : null;
-  const { reserved, reservedToday } = fareReserve(date, fareSchedule, farePaidToday, campusOverride);
+  const { reserved, reservedToday } = fareReserve(date, fareSchedule, farePaidToday, today?.schoolExceptions ?? []);
+  const otherReserved = today?.setAsides.reduce((total, entry) => total + entry.cents, 0) ?? 0;
+  const categories = today?.categories ?? builtInCategories;
   const inputCents = parseAmount(draft);
   const purchase = form === 'preview' && balance !== null && inputCents !== null
-    ? previewPurchase(balance, reserved, inputCents) : null;
+    ? previewPurchase(balance, reserved, inputCents, otherReserved) : null;
   const difference = form === 'balanceCheck' && balance !== null && inputCents !== null
     ? inputCents - balance : null;
   const allowanceAction = startingAllowance === null ? 'Set allowance' : 'Edit allowance';
@@ -159,6 +167,10 @@ function Tabi() {
   const quickAdd = today?.quickAdd ?? {};
   const undoable = quickNotice?.expense;
 
+  function expenseName(kind: ExpenseKind) {
+    return categoryName(kind, categories.find((category) => category.kind === kind)?.name);
+  }
+
   function showAmountForm(nextForm: Form, prefill?: number) {
     setFormError('');
     if (nextForm === 'schedule') {
@@ -169,7 +181,7 @@ function Tabi() {
       setDayFareDraft(Object.fromEntries(fares));
       setShowDayFares(fares.length > 0);
     } else if (nextForm === 'quickAdd') {
-      setQuickDraft(Object.fromEntries(expenseKinds.map((kind) => {
+      setQuickDraft(Object.fromEntries(categories.map(({ kind }) => {
         const cents = quickAdd[kind];
         return [kind, cents == null ? '' : String(cents / 100)];
       })));
@@ -180,6 +192,7 @@ function Tabi() {
         setExpenseKind(null);
         setExpenseAmountEdited(prefill !== undefined);
       }
+      if (nextForm === 'expense' || nextForm === 'topUp') setPocket('cash');
       if (nextForm === 'newAllowance') setCarryBalance(false);
     }
     setForm(nextForm);
@@ -219,7 +232,7 @@ function Tabi() {
 
   async function recordExpense(kind: ExpenseKind, cents: number) {
     const now = new Date();
-    const expense = await logExpense(kind, cents, now);
+    const expense = await logExpense(kind, cents, now, pocket);
     setDate(now);
     return expense;
   }
@@ -236,12 +249,12 @@ function Tabi() {
     if (savingNow.current || form === null || form === 'preview' || form === 'noCampus') return;
     if (form === 'quickAdd') {
       const amounts: QuickAddAmounts = {};
-      for (const kind of expenseKinds) {
+      for (const { kind, name } of categories) {
         const value = quickDraft[kind]?.trim();
         if (!value) continue;
         const cents = parseAmount(value);
         if (cents === null || cents === 0) {
-          setFormError(`Enter a positive amount for ${expenseLabels[kind].toLowerCase()}, or leave it blank.`);
+          setFormError(`Enter a positive amount for ${name.toLowerCase()}, or leave it blank.`);
           return;
         }
         amounts[kind] = cents;
@@ -280,7 +293,7 @@ function Tabi() {
         setQuickNotice({ message: 'New allowance started' });
       }, 'Couldn’t start a new allowance. Try again.');
     } else if (form === 'topUp') {
-      await saveForm(() => addBaon(cents));
+      await saveForm(() => addBaon(cents, pocket));
     } else if (form === 'schedule') {
       const dayFares: FareSchedule['dayFares'] = {};
       for (const day of onsiteDays) {
@@ -302,7 +315,7 @@ function Tabi() {
     } else if (form === 'expense' && expenseKind !== null) {
       await saveForm(async () => {
         const expense = await recordExpense(expenseKind, cents);
-        setQuickNotice({ message: `${activityLabels[expenseKind]} logged · ${amount(cents)}`, expense });
+        setQuickNotice({ message: `${expenseName(expenseKind)} logged · ${amount(cents)}`, expense });
       });
     }
   }
@@ -320,7 +333,7 @@ function Tabi() {
   function undoQuickAdd(expense: Expense) {
     return write(async () => {
       const removed = await undoExpense(expense);
-      setQuickNotice({ message: removed ? `${activityLabels[expense.kind]} entry undone` : 'Entry already removed' });
+      setQuickNotice({ message: removed ? `${expenseName(expense.kind)} entry undone` : 'Entry already removed' });
     }, () => setQuickNotice({ message: 'Couldn’t undo that entry. Try again.', expense }));
   }
 
@@ -355,6 +368,7 @@ function Tabi() {
           today={today}
           balance={balance}
           reserved={reserved}
+          otherReserved={otherReserved}
           loading={loading}
           saving={saving}
           onLog={() => showAmountForm('expense')}
@@ -363,6 +377,8 @@ function Tabi() {
           onEdit={setEditingExpense}
           onSetup={() => showAmountForm('allowance')}
           onRetry={() => void refresh()}
+          onNoSpend={(checked) => void write(() => setNoSpend(new Date(), checked),
+            () => setQuickNotice({ message: 'Couldn’t update today’s check-in.' }))}
         />
       )}
       {tab === 'plan' && (
@@ -373,6 +389,7 @@ function Tabi() {
           date={date}
           disabled={today === null || loading || saving}
           onAction={showAmountForm}
+          onTool={setPlannerTool}
         />
       )}
       {tab === 'history' && (
@@ -381,6 +398,8 @@ function Tabi() {
           onSelectPeriod={setHistoryPeriod}
           onEditExpense={setEditingExpense}
           revision={historyRevision}
+          categories={categories}
+          onRecap={() => setRecapOpen(true)}
         />
       )}
 
@@ -459,22 +478,22 @@ function Tabi() {
                     <>
                       <Text style={styles.inputLabel}>Category</Text>
                       <View accessibilityRole="radiogroup" style={styles.categories}>
-                        {expenseKinds.map((kind) => {
+                        {categories.map(({ kind, name }) => {
                           const selected = expenseKind === kind;
                           const usual = quickAdd[kind];
                           return (
                             <Pressable
                               key={kind}
                               accessibilityRole="radio"
-                              accessibilityLabel={usual === undefined ? expenseLabels[kind]
-                                : `${expenseLabels[kind]}, usual amount ${amount(usual)}`}
+                              accessibilityLabel={usual === undefined ? name
+                                : `${name}, usual amount ${amount(usual)}`}
                               accessibilityState={{ checked: selected, disabled: saving }}
                               disabled={saving}
                               onPress={() => selectExpenseKind(kind)}
                               style={({ pressed }) => [styles.category, selected && styles.categorySelected,
                                 pressed && styles.pressed]}
                             >
-                              <Text style={[styles.categoryLabel, selected && styles.selectedDayLabel]}>{expenseLabels[kind]}</Text>
+                              <Text style={[styles.categoryLabel, selected && styles.selectedDayLabel]}>{name}</Text>
                               {usual !== undefined && (
                                 <Text style={[styles.categoryPrice, selected && styles.selectedDayLabel]}>{amount(usual)}</Text>
                               )}
@@ -492,6 +511,12 @@ function Tabi() {
                   )}
                   {form === 'topUp' && (
                     <Text style={styles.secondary}>Add extra money to your current allowance.</Text>
+                  )}
+                  {(form === 'expense' || form === 'topUp') && (
+                    <>
+                      <Text style={styles.inputLabel}>{form === 'expense' ? 'Paid from' : 'Add to'}</Text>
+                      <PocketPicker pocket={pocket} onChange={setPocket} disabled={saving} />
+                    </>
                   )}
                   {form === 'expense' && expenseKind === 'pamasahe' && (
                     <Text style={styles.secondary}>
@@ -531,11 +556,11 @@ function Tabi() {
                   {form === 'quickAdd' ? (
                     <>
                       <Text style={styles.secondary}>Set the amount you usually pay. Leave a field blank to turn off that shortcut.</Text>
-                      {expenseKinds.map((kind) => (
+                      {categories.map(({ kind, name }) => (
                         <View key={kind} style={styles.quickField}>
-                          <Text style={styles.inputLabel}>{activityLabels[kind]} in pesos</Text>
+                          <Text style={styles.inputLabel}>{name} in pesos</Text>
                           <TextInput
-                            accessibilityLabel={`Usual ${kind} amount in pesos`}
+                            accessibilityLabel={`Usual ${name} amount in pesos`}
                             editable={!saving}
                             keyboardType="decimal-pad"
                             maxLength={10}
@@ -621,7 +646,7 @@ function Tabi() {
                         <>
                           <Text style={styles.secondary}>Balance after purchase</Text>
                           <Text accessibilityLiveRegion="polite" style={styles.resultAmount}>{amount(purchase.balanceAfter)}</Text>
-                          <Text style={styles.choiceLabel}>{amount(Math.max(0, purchase.freeAfter))} free to spend after fare</Text>
+                          <Text style={styles.choiceLabel}>{amount(Math.max(0, purchase.freeAfter))} free to spend</Text>
                           <Text style={styles.secondary}>
                             {purchase.fareShortfall > 0
                               ? `${amount(purchase.fareShortfall)} short of covering your planned fare after this purchase.`
@@ -630,6 +655,9 @@ function Tabi() {
                                 : reserved > 0 ? `Pamasahe stays covered with ${amount(reserved)} set aside.`
                                   : 'There’s no fare reserved for the rest of this week.'}
                           </Text>
+                          {otherReserved > 0 && purchase.freeAfter < 0 && (
+                            <Text style={styles.secondary}>{amount(-purchase.freeAfter)} short of covering all your set-asides.</Text>
+                          )}
                         </>
                       ) : <Text style={styles.secondary}>Enter a price to preview it.</Text>}
                     </View>
@@ -710,6 +738,23 @@ function Tabi() {
           onChanged={() => expenseChanged(editingExpense)}
         />
       )}
+      {plannerTool && today && (
+        <PlannerTools
+          tool={plannerTool}
+          today={today}
+          date={date}
+          onClose={() => setPlannerTool(null)}
+          onChanged={refresh}
+          onRestored={() => {
+            setPlannerTool(null);
+            setHistoryPeriod(null);
+            setQuickNotice({ message: 'Backup restored' });
+            setTab('today');
+            void refresh();
+          }}
+        />
+      )}
+      {recapOpen && <WeeklyRecap date={date} onClose={() => setRecapOpen(false)} />}
     </SafeAreaView>
   );
 }

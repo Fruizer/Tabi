@@ -4,6 +4,7 @@ import type { Today } from './ledger';
 import { localDateKey, schoolDayIndex, schoolDays } from './schoolWeek';
 import { amount, colors } from './presentation';
 import { line, PageHeading } from './TabiUI';
+import { plannerTitles, type PlannerTool } from './PlannerTools';
 
 const { white, ink, muted, green } = colors;
 export type PlanAction = 'allowance' | 'newAllowance' | 'topUp' | 'schedule' | 'noCampus';
@@ -15,9 +16,10 @@ type Props = {
   date: Date;
   disabled: boolean;
   onAction: (action: PlanAction) => void;
+  onTool: (tool: PlannerTool) => void;
 };
 
-export function PlanView({ today, balance, reservedToday, date, disabled, onAction }: Props) {
+export function PlanView({ today, balance, reservedToday, date, disabled, onAction, onTool }: Props) {
   const period = today?.period;
   const schedule = today?.fareSchedule;
   const onsite = schoolDays.filter((_, index) => schedule?.onsiteDays.includes(index))
@@ -78,6 +80,19 @@ export function PlanView({ today, balance, reservedToday, date, disabled, onActi
         </View>
       </View>
 
+      <View style={styles.section}>
+        <Text accessibilityRole="header" style={styles.heading}>Manage</Text>
+        <View style={styles.group}>
+          {(Object.keys(plannerTitles) as PlannerTool[]).map((tool, index) => (
+            <Pressable key={tool} accessibilityRole="button" disabled={disabled}
+              onPress={() => onTool(tool)}
+              style={({ pressed }) => [styles.action, index > 0 && styles.divided, pressed && styles.pressed]}>
+              <Text style={styles.actionLabel}>{plannerTitles[tool]}</Text>
+              <Ionicons name="chevron-forward" color={muted} size={16} importantForAccessibility="no" />
+            </Pressable>
+          ))}
+        </View>
+      </View>
     </ScrollView>
   );
 }
