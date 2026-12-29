@@ -11,7 +11,7 @@ Tabi is an offline Android allowance planner for Filipino students. Its goal is 
 - **Log expenses quickly.** Pick a category, amount, and Cash or GCash. Save your usual prices, undo a log, or edit, backdate, and delete entries in History.
 - **Check before you spend.** Use **Kaya pa ba?** to preview what a purchase would leave and whether your fare is still covered. Use **Balance check** to reconcile what you actually have.
 - **Manage your baon.** Add money midweek, start a new allowance with optional carryover, track Cash and GCash transfers, and set money aside for ipon.
-- **Review and personalize.** Browse past allowance periods and weekly recaps. Choose from six themes with light, dark, and system appearance, or add your own expense categories.
+- **Review and personalize.** Browse past allowance periods and weekly recaps. Choose the Tabi, Ube, or Sand palette in light or dark, follow your system appearance, or add your own expense categories.
 - **Keep your data on your phone.** Tabi works offline and stores your records on the device. Export and restore backups from Settings.
 
 ## Get Tabi for Android
