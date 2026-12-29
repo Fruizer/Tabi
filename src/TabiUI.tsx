@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { I18nManager, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import type { Activity, Expense } from './ledger';
 import { activityAmount, activityDate, activityLabel, amount, colors } from './presentation';
 import { pocketLabels, type Pocket } from './planning';
@@ -8,7 +9,7 @@ import { pocketLabels, type Pocket } from './planning';
 const { green, ink, muted, white } = colors;
 export const line = '#E5E7DD';
 export const tint = '#E7EEE3';
-export type Tab = 'today' | 'plan' | 'history';
+export type Tab = 'today' | 'plan' | 'history' | 'settings';
 type Icon = ComponentProps<typeof Ionicons>['name'];
 
 export function PageHeading({ title, subtitle }: { title: string; subtitle?: string }) {
@@ -24,14 +25,32 @@ const tabs: { id: Tab; label: string; icon: Icon; selectedIcon: Icon }[] = [
   { id: 'today', label: 'Today', icon: 'home-outline', selectedIcon: 'home' },
   { id: 'plan', label: 'Plan', icon: 'calendar-outline', selectedIcon: 'calendar' },
   { id: 'history', label: 'History', icon: 'time-outline', selectedIcon: 'time' },
+  { id: 'settings', label: 'Settings', icon: 'settings-outline', selectedIcon: 'settings' },
 ];
 
 export const tabOrder = tabs.map(({ id }) => id);
 
-export function TabBar({ selected, onSelect }: { selected: Tab; onSelect: (tab: Tab) => void }) {
+const indicatorWidth = 48;
+
+export function TabBar({ selected, position, onSelect }: {
+  selected: Tab;
+  position: SharedValue<number>;
+  onSelect: (tab: Tab) => void;
+}) {
+  const rowWidth = useSharedValue(0);
+  const axis = I18nManager.isRTL ? -1 : 1;
+  const indicator = useAnimatedStyle(() => {
+    const width = rowWidth.get();
+    const center = (position.get() + 0.5) * width / tabOrder.length;
+    return { opacity: width > 0 ? 1 : 0, transform: [{ translateX: axis * (center - indicatorWidth / 2) }] };
+  });
+
   return (
     <View style={styles.tabSurface}>
-      <View accessibilityRole="tabbar" style={styles.tabs}>
+      <View accessibilityRole="tabbar" style={styles.tabs}
+        onLayout={({ nativeEvent }) => rowWidth.set(nativeEvent.layout.width)}>
+        <Animated.View pointerEvents="none" importantForAccessibility="no"
+          style={[styles.tabIndicator, indicator]} />
         {tabs.map(({ id, label, icon, selectedIcon }) => {
           const active = id === selected;
           return (
@@ -42,7 +61,7 @@ export function TabBar({ selected, onSelect }: { selected: Tab; onSelect: (tab: 
               onPress={() => onSelect(id)}
               style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
             >
-              <View style={[styles.tabIcon, active && styles.tabSelected]}>
+              <View style={styles.tabIcon}>
                 <Ionicons name={active ? selectedIcon : icon} color={active ? green : muted}
                   size={21} importantForAccessibility="no" />
               </View>
@@ -127,9 +146,11 @@ const styles = StyleSheet.create({
   title: { color: ink, fontSize: 37, letterSpacing: -1.4, fontWeight: '700' },
   secondary: { color: muted, fontSize: 15 },
   tabSurface: { backgroundColor: white, borderTopWidth: StyleSheet.hairlineWidth, borderColor: line },
-  tabs: { flexDirection: 'row', alignSelf: 'center', width: '100%', maxWidth: 540, paddingHorizontal: 16 },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, minHeight: 62, paddingVertical: 5 },
-  tabIcon: { minWidth: 50, height: 29, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  tabs: { flexDirection: 'row', alignSelf: 'center', width: '100%', maxWidth: 540 },
+  tab: { flex: 1, alignItems: 'center', gap: 3, minHeight: 63, paddingTop: 8, paddingBottom: 7 },
+  tabIcon: { height: 29, alignItems: 'center', justifyContent: 'center' },
+  tabIndicator: { position: 'absolute', start: 0, top: 8, width: indicatorWidth, height: 29,
+    borderRadius: 15, backgroundColor: '#E5EED2' },
   tabSelected: { backgroundColor: tint },
   tabLabel: { color: muted, fontSize: 12, fontWeight: '500' },
   activeLabel: { color: green, fontWeight: '700' },

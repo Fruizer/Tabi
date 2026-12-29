@@ -1,23 +1,26 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  AccessibilityInfo, AppState, BackHandler, Modal, Platform, Pressable,
+  AccessibilityInfo, AppState, BackHandler, I18nManager, Modal, Platform, Pressable,
   StyleSheet, Switch, Text, TextInput, View, type ViewProps,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import Animated, { useReducedMotion } from 'react-native-reanimated';
+import Animated, { useEvent, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import PagerView from 'react-native-pager-view';
+import PagerView, { type PagerViewOnPageScrollEvent } from 'react-native-pager-view';
 import {
   addBaon, allowanceBalance, logExpense, readToday, recordBalanceCorrection, setAllowance,
   setCampusOverride, setFareSchedule, setNoSpend, setQuickAdd, startNewAllowance, undoExpense,
   type Expense, type QuickAddAmounts, type Today,
 } from './src/ledger';
-import { builtInCategories, categoryName, type ExpenseKind } from './src/categories';
+import { builtInCategories, categoryName, expenseShortcuts, type ExpenseKind } from './src/categories';
 import { AllowanceHistory } from './src/AllowanceHistory';
+import { ActivityNotice, type Notice } from './src/ActivityNotice';
+import { BalanceBreakdown } from './src/BalanceBreakdown';
 import { DialogBody } from './src/DialogBody';
 import { ExpenseEditor } from './src/ExpenseEditor';
 import { PlanView } from './src/PlanView';
+import { SettingsView } from './src/SettingsView';
 import { PocketPicker, TabBar, tabOrder, type Tab } from './src/TabiUI';
 import { SwipeArea } from './src/SwipeArea';
 import { TodayView } from './src/TodayView';
@@ -27,7 +30,7 @@ import { amount, colors, parseAmount } from './src/presentation';
 import { PlannerTools, type PlannerTool } from './src/PlannerTools';
 import { pocketLabels, type Pocket } from './src/planning';
 import { WeeklyRecap } from './src/WeeklyRecap';
-import { dialogDuration, feedback, noticeIn, noticeOut, PressFeedback } from './src/motion';
+import { dialogDuration, easeOut, feedback, PressFeedback } from './src/motion';
 
 const { paper, ink, muted, green, lime, white } = colors;
 
@@ -37,7 +40,7 @@ const dayFormat = new Intl.DateTimeFormat('en-PH', {
 type Form = 'expense' | 'allowance' | 'schedule' | 'quickAdd' | 'newAllowance' | 'topUp'
   | 'preview' | 'balanceCheck' | 'noCampus';
 
-type QuickNotice = { message: string; expense?: Expense };
+const AnimatedPager = Animated.createAnimatedComponent(PagerView);
 
 export default function App() {
   return (
@@ -66,9 +69,11 @@ function Tabi() {
   const [form, setForm] = useState<Form | null>(null);
   const [draft, setDraft] = useState('');
   const [expenseKind, setExpenseKind] = useState<ExpenseKind | null>(null);
+  const [showAllCategories, setShowAllCategories] = useState(false);
   const [pocket, setPocket] = useState<Pocket>('cash');
   const [plannerTool, setPlannerTool] = useState<PlannerTool | null>(null);
   const [recapOpen, setRecapOpen] = useState(false);
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [expenseAmountEdited, setExpenseAmountEdited] = useState(false);
   const [carryBalance, setCarryBalance] = useState(false);
   const [tab, setTab] = useState<Tab>('today');
@@ -76,7 +81,7 @@ function Tabi() {
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [quickDraft, setQuickDraft] = useState<Partial<Record<ExpenseKind, string>>>({});
-  const [quickNotice, setQuickNotice] = useState<QuickNotice | null>(null);
+  const [quickNotice, setQuickNotice] = useState<Notice | null>(null);
   const [onsiteDays, setOnsiteDays] = useState<number[]>([]);
   const [dayFareDraft, setDayFareDraft] = useState<Partial<Record<number, string>>>({});
   const [showDayFares, setShowDayFares] = useState(false);
@@ -87,16 +92,31 @@ function Tabi() {
   const amountInput = useRef<ComponentRef<typeof TextInput>>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pager = useRef<PagerView>(null);
+  const requestedTab = useRef<Tab | null>(null);
   const reducedMotion = useReducedMotion();
+  const highlightPosition = useSharedValue(0);
+  const followPager = useSharedValue(true);
+  const trackPage = useEvent<PagerViewOnPageScrollEvent>(({ position, offset }) => {
+    'worklet';
+    if (followPager.get()) {
+      highlightPosition.set(Math.max(0, Math.min(tabOrder.length - 1, position + offset)));
+    }
+  }, ['onPageScroll']);
 
   const goToTab = useCallback((next: Tab, animated = false) => {
+    if (!pager.current) return;
     const position = tabOrder.indexOf(next);
+    requestedTab.current = next;
+    followPager.set(false);
+    setTab(next);
     if (animated && !reducedMotion) {
-      pager.current?.setPage(position);
+      highlightPosition.set(withTiming(position, { duration: 145, easing: easeOut }));
+      pager.current.setPage(position);
     } else {
-      pager.current?.setPageWithoutAnimation(position);
+      highlightPosition.set(position);
+      pager.current.setPageWithoutAnimation(position);
     }
-  }, [reducedMotion]);
+  }, [followPager, highlightPosition, reducedMotion]);
 
   useEffect(() => () => clearTimeout(focusTimer.current), [form]);
 
@@ -175,6 +195,7 @@ function Tabi() {
     : fareSchedule?.onsiteDays.includes(schoolDayIndex(date)) ? 'No campus today' : null;
   const { reserved, reservedToday } = fareReserve(date, fareSchedule, farePaidToday, today?.schoolExceptions ?? []);
   const otherReserved = today?.setAsides.reduce((total, entry) => total + entry.cents, 0) ?? 0;
+  const freeToSpend = balance === null ? null : balance - reserved - otherReserved;
   const categories = today?.categories ?? builtInCategories;
   const inputCents = parseAmount(draft);
   const purchase = form === 'preview' && balance !== null && inputCents !== null
@@ -198,7 +219,11 @@ function Tabi() {
     : form === 'preview' ? 'Price in pesos'
     : form === 'balanceCheck' ? 'Actual amount you have' : 'Amount in pesos';
   const quickAdd = today?.quickAdd ?? {};
-  const undoable = quickNotice?.expense;
+  const shortcuts = expenseShortcuts(categories, today?.frequentExpenseKinds ?? [], quickAdd);
+  const selectedCategory = categories.find(({ kind }) => kind === expenseKind);
+  const shownCategories = showAllCategories ? categories
+    : selectedCategory && !shortcuts.some(({ kind }) => kind === expenseKind)
+      ? [...shortcuts.slice(0, 2), selectedCategory] : shortcuts;
 
   function expenseName(kind: ExpenseKind) {
     return categoryName(kind, categories.find((category) => category.kind === kind)?.name);
@@ -223,6 +248,7 @@ function Tabi() {
         : nextForm === 'allowance' && period ? String(period.startingCents / 100) : '');
       if (nextForm === 'expense') {
         setExpenseKind(null);
+        setShowAllCategories(false);
         setExpenseAmountEdited(prefill !== undefined);
       }
       if (nextForm === 'expense' || nextForm === 'topUp') setPocket('cash');
@@ -232,12 +258,13 @@ function Tabi() {
   }
 
   function selectExpenseKind(kind: ExpenseKind) {
+    const cents = quickAdd[kind];
+    const nextDraft = expenseAmountEdited ? draft : cents === undefined ? '' : String(cents / 100);
     setExpenseKind(kind);
-    if (!expenseAmountEdited) {
-      const cents = quickAdd[kind];
-      setDraft(cents === undefined ? '' : String(cents / 100));
-    }
+    setDraft(nextDraft);
+    setShowAllCategories(false);
     setFormError('');
+    if (!parseAmount(nextDraft)) amountInput.current?.focus();
   }
 
   function toggleOnsiteDay(index: number) {
@@ -398,33 +425,51 @@ function Tabi() {
   const tabPosition = tabOrder.indexOf(tab);
 
   function selectTab(next: Tab) {
-    if (next === 'history' && tab === 'history') setHistoryPeriod(null);
-    goToTab(next, Math.abs(tabOrder.indexOf(next) - tabPosition) === 1);
+    if (next === tab) {
+      if (next === 'history') setHistoryPeriod(null);
+      return;
+    }
+    feedback('select');
+    goToTab(next, true);
   }
 
   const swipeTab = useCallback((direction: -1 | 1) => {
-    const next = tabOrder[tabPosition + direction];
+    const next = tabOrder[tabPosition + (I18nManager.isRTL ? -direction : direction)];
     if (next) goToTab(next);
   }, [goToTab, tabPosition]);
 
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.content}>
-        <SwipeArea previous={reducedMotion && tabPosition > 0}
-          next={reducedMotion && tabPosition < tabOrder.length - 1} onSwipe={swipeTab}>
-          <PagerView
+        <SwipeArea
+          previous={reducedMotion && (I18nManager.isRTL ? tabPosition < tabOrder.length - 1 : tabPosition > 0)}
+          next={reducedMotion && (I18nManager.isRTL ? tabPosition > 0 : tabPosition < tabOrder.length - 1)}
+          onSwipe={swipeTab}
+        >
+          <AnimatedPager
             ref={pager}
             initialPage={0}
-            offscreenPageLimit={2}
+            offscreenPageLimit={tabOrder.length - 1}
             scrollEnabled={!reducedMotion}
             overdrag={false}
             style={styles.content}
+            onPageScroll={trackPage}
+            onPageScrollStateChanged={({ nativeEvent }) => {
+              if (nativeEvent.pageScrollState === 'dragging') {
+                requestedTab.current = null;
+                followPager.set(true);
+              }
+            }}
             onPageSelected={({ nativeEvent: { position } }) => {
               const next = tabOrder[position];
-              if (next && next !== tab) {
-                setTab(next);
-                feedback('select');
+              const target = requestedTab.current;
+              if (!next || (target !== null && next !== target)) return;
+              requestedTab.current = null;
+              if (target === null) {
+                highlightPosition.set(position);
+                if (next !== tab) feedback('select');
               }
+              setTab(next);
             }}
           >
             <View key="today" collapsable={false} {...pageAccessibility(tab === 'today')}>
@@ -432,13 +477,14 @@ function Tabi() {
                 date={dayFormat.format(date)}
                 today={today}
                 balance={balance}
-                reserved={reserved}
-                otherReserved={otherReserved}
+                freeToSpend={freeToSpend}
+                hasSetAsides={reserved + otherReserved > 0}
                 loading={loading}
                 saving={saving}
                 onLog={() => showAmountForm('expense')}
                 onPreview={() => showAmountForm('preview')}
                 onBalanceCheck={() => showAmountForm('balanceCheck')}
+                onBreakdown={() => setBreakdownOpen(true)}
                 onEdit={setEditingExpense}
                 onSetup={() => showAmountForm('allowance')}
                 onRetry={() => void refresh()}
@@ -473,44 +519,25 @@ function Tabi() {
                 onRecap={() => setRecapOpen(true)}
               />
             </View>
-          </PagerView>
+            <View key="settings" collapsable={false} {...pageAccessibility(tab === 'settings')}>
+              <SettingsView onTool={setPlannerTool} disabled={today === null || loading || saving} />
+            </View>
+          </AnimatedPager>
         </SwipeArea>
 
-      {quickNotice && (
-        <Animated.View
-          key={undoable ? `${undoable.kind}-${undoable.id}` : quickNotice.message}
-          pointerEvents="box-none"
-          entering={noticeIn}
-          exiting={noticeOut}
-          style={styles.noticeContainer}
-        >
-          <View style={styles.notice}>
-            <Text accessibilityLiveRegion="polite" style={styles.noticeMessage}>{quickNotice.message}</Text>
-            {undoable && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Undo ${undoable.kind} of ${amount(undoable.cents)}`}
-                disabled={saving}
-                onPress={() => void undoQuickAdd(undoable)}
-                style={({ pressed }) => [styles.noticeButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.noticeAction}>Undo</Text>
-              </Pressable>
-            )}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Dismiss message"
-              onPress={() => setQuickNotice(null)}
-              style={({ pressed }) => [styles.noticeButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.noticeClose}>×</Text>
-            </Pressable>
-          </View>
-        </Animated.View>
-      )}
+        {quickNotice && (
+          <ActivityNotice
+            key={quickNotice.expense
+              ? `${quickNotice.expense.kind}-${quickNotice.expense.id}-${quickNotice.expense.loggedAt}`
+              : quickNotice.message}
+            notice={quickNotice}
+            saving={saving}
+            onUndo={(expense) => void undoQuickAdd(expense)}
+            onDismiss={(notice) => setQuickNotice((current) => current === notice ? null : current)}
+          />
+        )}
       </View>
-
-      <TabBar selected={tab} onSelect={selectTab} />
+      <TabBar selected={tab} position={highlightPosition} onSelect={selectTab} />
 
       <Modal
         onRequestClose={dismiss}
@@ -557,9 +584,16 @@ function Tabi() {
             <>
               {form === 'expense' && (
                 <>
-                  <Text style={styles.inputLabel}>Category</Text>
+                  <View style={styles.categoryHeader}>
+                    <Text style={styles.categoryHeading}>Category</Text>
+                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: showAllCategories }}
+                      disabled={saving} onPress={() => setShowAllCategories((open) => !open)}
+                      style={({ pressed }) => [styles.categoryToggle, pressed && styles.pressed]}>
+                      <Text style={styles.usualLabel}>{showAllCategories ? 'Show fewer' : 'All categories'}</Text>
+                    </Pressable>
+                  </View>
                   <View accessibilityRole="radiogroup" style={styles.categories}>
-                    {categories.map(({ kind, name }) => {
+                    {shownCategories.map(({ kind, name }) => {
                       const selected = expenseKind === kind;
                       const usual = quickAdd[kind];
                       return (
@@ -825,6 +859,7 @@ function Tabi() {
           onRestored={() => {
             setPlannerTool(null);
             setHistoryPeriod(null);
+            setHistoryRevision((revision) => revision + 1);
             setQuickNotice({ message: 'Backup restored' });
             goToTab('today');
             void refresh();
@@ -832,6 +867,11 @@ function Tabi() {
         />
       )}
       {recapOpen && <WeeklyRecap date={date} onClose={() => setRecapOpen(false)} />}
+      {breakdownOpen && today && period && balance !== null && freeToSpend !== null && (
+        <BalanceBreakdown balance={balance} freeToSpend={freeToSpend} fare={reserved} fareToday={reservedToday}
+          otherReserved={otherReserved} setAsides={today.setAsides} gcash={period.gcashCents}
+          onClose={() => setBreakdownOpen(false)} />
+      )}
     </SafeAreaView>
   );
 }
@@ -846,19 +886,15 @@ const styles = StyleSheet.create({
   quickField: { gap: 6 },
   pressed: { opacity: 0.8 },
   sectionTitle: { color: ink, fontSize: 21, fontWeight: '700' },
-  noticeContainer: { position: 'absolute', left: 0, right: 0, bottom: 8, alignItems: 'center', paddingHorizontal: 14 },
-  notice: { width: '100%', maxWidth: 496, backgroundColor: green, borderRadius: 16,
-    flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 2 },
-  noticeMessage: { color: white, fontSize: 14, fontWeight: '600', paddingVertical: 8, flex: 1 },
-  noticeButton: { minWidth: 44, minHeight: 48, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center' },
-  noticeAction: { color: lime, fontSize: 15, fontWeight: '700' },
-  noticeClose: { color: white, fontSize: 22 },
   modalLayout: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 22 },
   dialog: { width: '100%', maxWidth: 400, backgroundColor: white, borderRadius: 24, padding: 22, gap: 8 },
   expenseChoices: { gap: 8, marginTop: 8 },
   expenseChoice: { minHeight: 48, justifyContent: 'center', borderRadius: 12,
     paddingHorizontal: 14, backgroundColor: '#E7EEE3' },
   choiceLabel: { color: ink, fontSize: 16, fontWeight: '600' },
+  categoryHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
+  categoryHeading: { color: ink, fontSize: 14, fontWeight: '600' },
+  categoryToggle: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 3 },
   categories: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   category: { flexBasis: '31%', minHeight: 48, justifyContent: 'center', alignItems: 'center',
     padding: 5, borderRadius: 12, backgroundColor: '#E7EEE3' },

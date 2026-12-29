@@ -111,13 +111,6 @@ export function PlanView({ today, balance, reservedToday, date, disabled, onActi
           {tool('pockets', 'Cash and GCash', 'Check each balance or record a transfer.', 'wallet-outline', true)}
         </View>
       </View>
-      <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.heading}>App settings</Text>
-        <View style={styles.group}>
-          {tool('categories', 'Spending categories', 'Create your own labels for expenses.', 'pricetag-outline')}
-          {tool('backup', 'Backup and restore', 'Save a copy of your records or load a backup file.', 'folder-outline', true)}
-        </View>
-      </View>
     </ScrollView>
   );
 }

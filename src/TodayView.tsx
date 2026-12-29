@@ -11,13 +11,14 @@ type Props = {
   date: string;
   today: Today | null;
   balance: number | null;
-  reserved: number;
-  otherReserved: number;
+  freeToSpend: number | null;
+  hasSetAsides: boolean;
   loading: boolean;
   saving: boolean;
   onLog: () => void;
   onPreview: () => void;
   onBalanceCheck: () => void;
+  onBreakdown: () => void;
   onEdit: (expense: Expense) => void;
   onSetup: () => void;
   onRetry: () => void;
@@ -31,13 +32,12 @@ type Props = {
 };
 
 export function TodayView({
-  date, today, balance, reserved, otherReserved, loading, saving, onLog, onPreview,
-  onBalanceCheck, onEdit, onSetup, onRetry, onNoSpend, onAddBaon, onPace, onPockets, onRecap,
+  date, today, balance, freeToSpend, hasSetAsides, loading, saving, onLog, onPreview,
+  onBalanceCheck, onBreakdown, onEdit, onSetup, onRetry, onNoSpend, onAddBaon, onPace, onPockets, onRecap,
   campusAction, onCampus,
 }: Props) {
   const recent = today?.recent.slice(0, 3) ?? [];
   const disabled = loading || saving;
-  const freeToSpend = balance === null ? null : balance - reserved - otherReserved;
   const nextBaon = today?.period?.nextBaonOn;
   const days = nextBaon && today ? daysBetween(today.dateKey, nextBaon) : null;
   const gcash = today?.period?.gcashCents ?? 0;
@@ -78,20 +78,23 @@ export function TodayView({
           </>
         ) : (
           <>
-            <Text style={styles.walletLabel}>Free to spend</Text>
-            <Text accessibilityLiveRegion="polite" adjustsFontSizeToFit numberOfLines={1} style={styles.walletAmount}>
-              {amount(Math.max(0, freeToSpend))}
-            </Text>
-            {(reserved > 0 || otherReserved > 0) && (
-              <Text style={styles.walletBreakdown}>
-                {amount(balance ?? 0)} balance
-                {reserved > 0 ? ` − ${amount(reserved)} fare` : ''}
-                {otherReserved > 0 ? ` − ${amount(otherReserved)} set aside` : ''}
+            <Pressable accessibilityRole="button" disabled={disabled} onPress={onBreakdown}
+              accessibilityLabel={`Free to spend, ${amount(Math.max(0, freeToSpend))}. View breakdown`}
+              style={({ pressed }) => pressed && styles.pressed}>
+              <View style={styles.walletHeading}>
+                <Text style={styles.walletLabel}>Free to spend</Text>
+                <View style={styles.walletLink}>
+                  <Text style={styles.walletLinkLabel}>Breakdown</Text>
+                  <Ionicons name="chevron-forward" color={lime} size={13} importantForAccessibility="no" />
+                </View>
+              </View>
+              <Text accessibilityLiveRegion="polite" adjustsFontSizeToFit numberOfLines={1} style={styles.walletAmount}>
+                {amount(Math.max(0, freeToSpend))}
               </Text>
-            )}
+            </Pressable>
             {freeToSpend < 0 && (
               <Text style={styles.shortfall}>
-                {amount(-freeToSpend)} {reserved + otherReserved > 0 ? 'short after set-asides' : 'over your allowance'}
+                {amount(-freeToSpend)} {hasSetAsides ? 'short after set-asides' : 'over your allowance'}
               </Text>
             )}
             <Pressable accessibilityRole="button" accessibilityLabel={`${paceLabel}. Edit next baon date`}
@@ -200,10 +203,12 @@ const styles = StyleSheet.create({
   wallet: { padding: 21, borderRadius: 24, backgroundColor: green, gap: 6, overflow: 'hidden' },
   walletRing: { position: 'absolute', right: -25, top: -55, width: 148, height: 148, borderRadius: 74,
     borderWidth: 18, borderColor: '#FFFFFF0D' },
-  walletLabel: { color: '#D6E5D9', fontSize: 14, fontWeight: '600' },
+  walletHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  walletLabel: { color: '#D6E5D9', fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  walletLink: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 },
+  walletLinkLabel: { color: lime, fontSize: 13, fontWeight: '700', flexShrink: 1 },
   walletAmount: { color: white, fontSize: 51, letterSpacing: -2, fontWeight: '700',
     fontVariant: ['tabular-nums'] },
-  walletBreakdown: { color: '#E0EBDD', fontSize: 14, lineHeight: 20, marginTop: 4 },
   shortfall: { color: lime, fontSize: 14, fontWeight: '600', marginTop: 2 },
   pace: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginTop: 5,
     borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#FFFFFF30', paddingTop: 5 },

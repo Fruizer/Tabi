@@ -38,6 +38,7 @@ export type Today = {
   fareSchedule: FareSchedule | null;
   campusOverride: CampusOverride | null;
   quickAdd: QuickAddAmounts;
+  frequentExpenseKinds: ExpenseKind[];
   categories: Category[];
   setAsides: SetAside[];
   schoolExceptions: SchoolException[];
@@ -279,10 +280,20 @@ export async function readToday(dateKey: string): Promise<Today> {
     SELECT 'custom:' || id AS kind, name FROM custom_categories ORDER BY id
   `);
   const checkIn = await db.getFirstAsync('SELECT 1 FROM no_spend_days WHERE date_key = ?', dateKey);
-  const spentToday = await hasSpending(db, dateFromKey(dateKey));
+  const date = dateFromKey(dateKey);
+  const spentToday = await hasSpending(db, date);
   const presets = await db.getAllAsync<{ kind: ExpenseKind; cents: number }>('SELECT kind, cents FROM quick_add_presets');
   const quickAdd = Object.fromEntries(presets.map(({ kind, cents }) => [kind, cents])) as QuickAddAmounts;
+  const recentKinds = await db.getAllAsync<{ kind: ExpenseKind }>(`
+    SELECT kind FROM (
+      SELECT kind, logged_at FROM lunches WHERE logged_at >= $start AND logged_at < $end
+      UNION ALL
+      SELECT 'pamasahe', logged_at FROM fare_payments WHERE logged_at >= $start AND logged_at < $end
+    )
+    GROUP BY kind ORDER BY COUNT(*) DESC, MAX(logged_at) DESC, kind
+  `, { $start: shiftDate(date, -29).setHours(0, 0, 0, 0), $end: shiftDate(date, 1).setHours(0, 0, 0, 0) });
   return { period, farePaidToday: fare?.paid ?? 0, dateKey, recent, fareSchedule, quickAdd,
+    frequentExpenseKinds: recentKinds.map(({ kind }) => kind),
     campusOverride: override?.mode === 'extra' ? null : override?.mode ?? null,
     categories: [...builtInCategories, ...custom], setAsides, schoolExceptions, noSpend: Boolean(checkIn), spentToday };
 }
