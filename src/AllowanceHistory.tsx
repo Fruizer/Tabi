@@ -129,6 +129,7 @@ function PeriodSummary({ period }: { period: AllowancePeriod }) {
     ['Starting baon', period.startingCents],
     ['Carried over', period.carriedCents],
     ['Extra baon', period.addedCents],
+    ...(period.correctionCents ? [['Balance corrections', period.correctionCents] as const] : []),
     ['Spent', period.spent],
     [period.closedAt === null ? 'Balance' : 'Balance at close', allowanceBalance(period)],
   ] as const;

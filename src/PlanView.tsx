@@ -1,30 +1,30 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Today } from './ledger';
-import { schoolDays } from './schoolWeek';
-import { activityLabels, amount, colors } from './presentation';
+import { localDateKey, schoolDayIndex, schoolDays } from './schoolWeek';
+import { amount, colors } from './presentation';
 import { line, PageHeading } from './TabiUI';
 
 const { white, ink, muted, green } = colors;
-export type PlanAction = 'allowance' | 'newAllowance' | 'topUp' | 'schedule' | 'quickAdd';
+export type PlanAction = 'allowance' | 'newAllowance' | 'topUp' | 'schedule' | 'noCampus';
 
 type Props = {
   today: Today | null;
   balance: number | null;
   reservedToday: number;
+  date: Date;
   disabled: boolean;
   onAction: (action: PlanAction) => void;
 };
 
-export function PlanView({ today, balance, reservedToday, disabled, onAction }: Props) {
+export function PlanView({ today, balance, reservedToday, date, disabled, onAction }: Props) {
   const period = today?.period;
   const schedule = today?.fareSchedule;
   const onsite = schoolDays.filter((_, index) => schedule?.onsiteDays.includes(index))
     .map((day) => day.slice(0, 3)).join(', ');
-  const amounts = (['lunch', 'pamasahe'] as const).flatMap((kind) => {
-    const cents = today?.quickAdd[kind];
-    return cents == null ? [] : [`${activityLabels[kind]} ${amount(cents)}`];
-  });
+  const scheduledToday = schedule?.onsiteDays.includes(schoolDayIndex(date));
+  const campusOverride = today?.dateKey === localDateKey(date) ? today.campusOverride : null;
+  const variedFares = schedule?.onsiteDays.some((day) => schedule.dayFares[day] != null);
 
   function action(label: string, form: PlanAction, divided = false) {
     return (
@@ -64,23 +64,20 @@ export function PlanView({ today, balance, reservedToday, disabled, onAction }: 
           <View style={styles.summary}>
             <Text style={styles.summaryTitle}>{onsite || 'School days'}</Text>
             <Text style={styles.secondary}>
-              {onsite && schedule ? `${amount(schedule.fareCents)} per school day · ${amount(reservedToday)} set aside today`
+              {onsite && schedule ? `${variedFares ? 'Fare varies by day' : `${amount(schedule.fareCents)} per school day`} · ${amount(reservedToday)} set aside today`
                 : 'Choose the days you need to set aside fare.'}
             </Text>
+            {campusOverride && (
+              <Text style={styles.secondary}>
+                {campusOverride === 'keep' ? 'No campus today · fare kept as a buffer' : 'No campus today · remaining fare released'}
+              </Text>
+            )}
           </View>
           {action(onsite ? 'Edit school days and fare' : 'Set school days and fare', 'schedule', true)}
+          {(scheduledToday || campusOverride) && action(campusOverride ? 'Change today’s plan' : 'No campus today', 'noCampus', true)}
         </View>
       </View>
 
-      <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.heading}>Quick add</Text>
-        <View style={styles.group}>
-          <View style={styles.summary}>
-            <Text style={styles.secondary}>{amounts.length > 0 ? amounts.join(' · ') : 'Save your usual amounts for one-tap logging on Today.'}</Text>
-          </View>
-          {action(amounts.length > 0 ? 'Edit usual amounts' : 'Set usual amounts', 'quickAdd', true)}
-        </View>
-      </View>
     </ScrollView>
   );
 }

@@ -55,7 +55,13 @@ export function TabBar({ selected, onSelect }: { selected: Tab; onSelect: (tab: 
 const activityIcons: Record<Activity['kind'], Icon> = {
   lunch: 'restaurant-outline',
   pamasahe: 'bus-outline',
+  snacks: 'cafe-outline',
+  printing: 'print-outline',
+  load: 'phone-portrait-outline',
+  ambagan: 'people-outline',
+  other: 'cart-outline',
   baon: 'add-outline',
+  correction: 'options-outline',
 };
 
 export function ActivityRow({ entry, onEdit, divided = false }: {
@@ -63,7 +69,7 @@ export function ActivityRow({ entry, onEdit, divided = false }: {
   onEdit?: (expense: Expense) => void;
   divided?: boolean;
 }) {
-  const editable = entry.kind !== 'baon' && onEdit;
+  const editable = entry.kind !== 'baon' && entry.kind !== 'correction' && onEdit;
   const rowStyle = [styles.row, divided && styles.divided];
   const content = (
     <>
@@ -78,7 +84,7 @@ export function ActivityRow({ entry, onEdit, divided = false }: {
       {editable && <Ionicons name="chevron-forward" color={muted} size={15} importantForAccessibility="no" />}
     </>
   );
-  if (entry.kind === 'baon' || !onEdit) return <View style={rowStyle}>{content}</View>;
+  if (entry.kind === 'baon' || entry.kind === 'correction' || !onEdit) return <View style={rowStyle}>{content}</View>;
   return (
     <Pressable
       accessibilityRole="button"

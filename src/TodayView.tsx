@@ -1,12 +1,10 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import type { Expense, ExpenseKind, Today } from './ledger';
-import { activityLabels, amount, colors } from './presentation';
+import type { Expense, Today } from './ledger';
+import { amount, colors } from './presentation';
 import { ActivityRow, line, PageHeading } from './TabiUI';
 
 const { white, ink, muted, lime, green } = colors;
-const logTypes = ['lunch', 'pamasahe'] as const;
-
 type Props = {
   date: string;
   today: Today | null;
@@ -14,19 +12,20 @@ type Props = {
   reserved: number;
   loading: boolean;
   saving: boolean;
-  onLog: (kind: ExpenseKind, preset: number | null) => void;
-  onOtherAmount: () => void;
+  onLog: () => void;
+  onPreview: () => void;
+  onBalanceCheck: () => void;
   onEdit: (expense: Expense) => void;
   onSetup: () => void;
   onRetry: () => void;
 };
 
 export function TodayView({
-  date, today, balance, reserved, loading, saving, onLog, onOtherAmount, onEdit, onSetup, onRetry,
+  date, today, balance, reserved, loading, saving, onLog, onPreview,
+  onBalanceCheck, onEdit, onSetup, onRetry,
 }: Props) {
   const recent = today?.recent.slice(0, 3) ?? [];
   const disabled = loading || saving;
-  const hasPresets = logTypes.some((kind) => today?.quickAdd[kind] != null);
   const freeToSpend = balance === null ? null : balance - reserved;
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
@@ -71,39 +70,26 @@ export function TodayView({
       </View>
 
       {balance !== null && (
-        <View style={styles.section}>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>Log an expense</Text>
-          <View style={styles.logActions}>
-            {logTypes.map((kind) => {
-              const preset = today?.quickAdd[kind] ?? null;
-              const label = kind === 'lunch' ? 'Log lunch' : 'Log pamasahe';
-              return (
-                <Pressable
-                  key={kind}
-                  accessibilityRole="button"
-                  accessibilityLabel={preset === null ? label : `${label}, ${amount(preset)}`}
-                  accessibilityState={{ disabled }}
-                  disabled={disabled}
-                  onPress={() => onLog(kind, preset)}
-                  style={({ pressed }) => [styles.logButton, !pressed && styles.logResting,
-                    disabled && styles.disabled]}
-                >
-                  <Ionicons name={kind === 'lunch' ? 'restaurant-outline' : 'bus-outline'}
-                    color={green} size={20} importantForAccessibility="no" />
-                  <View style={styles.logCopy}>
-                    <Text style={styles.logLabel}>{label}</Text>
-                    {preset !== null && <Text style={styles.logAmount}>{amount(preset)}</Text>}
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-          {hasPresets && (
-            <Pressable accessibilityRole="button" disabled={disabled} onPress={onOtherAmount}
-              style={({ pressed }) => [styles.otherAmount, pressed && styles.pressed]}>
-              <Text style={styles.textButton}>Log a different amount</Text>
-            </Pressable>
-          )}
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+          onPress={onLog} style={({ pressed }) => [styles.logButton, pressed && styles.pressed,
+            disabled && styles.disabled]}>
+          <Ionicons name="add-outline" color={ink} size={22} importantForAccessibility="no" />
+          <Text style={styles.logLabel}>Log an expense</Text>
+        </Pressable>
+      )}
+
+      {balance !== null && (
+        <View style={styles.tools}>
+          <Pressable accessibilityRole="button" disabled={disabled} onPress={onPreview}
+            style={({ pressed }) => [styles.tool, pressed && styles.pressed]}>
+            <Ionicons name="calculator-outline" color={green} size={17} importantForAccessibility="no" />
+            <Text style={styles.textButton}>Kaya pa ba?</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={disabled} onPress={onBalanceCheck}
+            style={({ pressed }) => [styles.tool, pressed && styles.pressed]}>
+            <Ionicons name="wallet-outline" color={green} size={17} importantForAccessibility="no" />
+            <Text style={styles.textButton}>Balance check</Text>
+          </Pressable>
         </View>
       )}
 
@@ -138,15 +124,14 @@ const styles = StyleSheet.create({
   setupLabel: { color: ink, fontSize: 15, fontWeight: '700' },
   section: { gap: 10 },
   sectionTitle: { color: ink, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 },
-  logActions: { flexDirection: 'row', gap: 10 },
-  logButton: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 57,
-    paddingHorizontal: 12, paddingVertical: 11, borderRadius: 16, backgroundColor: '#DDE8DB' },
-  logResting: { backgroundColor: '#E7EEE3' },
-  logCopy: { flex: 1, gap: 2 },
-  logLabel: { color: ink, fontSize: 15, fontWeight: '700' },
-  logAmount: { color: muted, fontSize: 13, fontVariant: ['tabular-nums'] },
-  otherAmount: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', marginTop: -4 },
-  textButton: { color: green, fontSize: 14, fontWeight: '600' },
+  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -8 },
+  tool: { flex: 1, flexBasis: 125, flexDirection: 'row', alignItems: 'center', gap: 7,
+    minHeight: 46, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14,
+    backgroundColor: white, borderWidth: StyleSheet.hairlineWidth, borderColor: line },
+  logButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 54,
+    paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, backgroundColor: lime },
+  logLabel: { color: ink, fontSize: 16, fontWeight: '700', flexShrink: 1 },
+  textButton: { color: green, fontSize: 14, fontWeight: '600', flexShrink: 1 },
   activityGroup: { backgroundColor: white, borderWidth: StyleSheet.hairlineWidth,
     borderColor: line, borderRadius: 17 },
   pressed: { opacity: 0.72 },

@@ -1,4 +1,5 @@
 import type { Activity } from './ledger';
+import { expenseLabels } from './categories';
 
 export const colors = {
   paper: '#F7F5ED',
@@ -9,7 +10,7 @@ export const colors = {
   white: '#FFFEF8',
 };
 
-export const activityLabels = { lunch: 'Lunch', pamasahe: 'Pamasahe', baon: 'Extra baon' };
+export const activityLabels = { ...expenseLabels, baon: 'Extra baon', correction: 'Balance correction' };
 
 export const activityDate = new Intl.DateTimeFormat('en-PH', {
   month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -36,5 +37,8 @@ export function parseAmount(draft: string) {
 }
 
 export function activityAmount(entry: Activity) {
-  return entry.kind === 'baon' ? `+${amount(entry.cents)}` : amount(-entry.cents);
+  if (entry.kind === 'baon' || entry.kind === 'correction') {
+    return entry.cents > 0 ? `+${amount(entry.cents)}` : amount(entry.cents);
+  }
+  return amount(-entry.cents);
 }

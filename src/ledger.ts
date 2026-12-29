@@ -1,18 +1,17 @@
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
-import { localDateKey, type FareSchedule } from './schoolWeek';
+import type { ExpenseKind } from './categories';
+import { localDateKey, type CampusOverride, type FareSchedule } from './schoolWeek';
 
-export type ExpenseKind = 'lunch' | 'pamasahe';
-
-export type Expense = {
+type Entry = {
   id: number;
-  kind: ExpenseKind;
   cents: number;
   loggedAt: number;
 };
 
-export type Activity = Expense | { id: number; kind: 'baon'; cents: number; loggedAt: number };
+export type Expense = Entry & { kind: ExpenseKind };
+export type Activity = Expense | (Entry & { kind: 'baon' }) | (Entry & { kind: 'correction' });
 
-export type QuickAddAmounts = Record<ExpenseKind, number | null>;
+export type QuickAddAmounts = Partial<Record<ExpenseKind, number>>;
 
 export type AllowancePeriod = {
   id: number;
@@ -22,6 +21,7 @@ export type AllowancePeriod = {
   carriedCents: number;
   carryPrevious: 0 | 1;
   addedCents: number;
+  correctionCents: number;
   spent: number;
 };
 
@@ -31,6 +31,7 @@ export type Today = {
   farePaidToday: number;
   recent: Activity[];
   fareSchedule: FareSchedule | null;
+  campusOverride: CampusOverride | null;
   quickAdd: QuickAddAmounts;
 };
 
@@ -41,13 +42,14 @@ const periodTotals = `
          p.starting_cents AS startingCents, p.carried_cents AS carriedCents,
          p.carry_previous AS carryPrevious,
          (SELECT COALESCE(SUM(cents), 0) FROM baon_topups WHERE period_id = p.id) AS addedCents,
+         (SELECT COALESCE(SUM(cents), 0) FROM balance_corrections WHERE period_id = p.id) AS correctionCents,
          (SELECT COALESCE(SUM(cents), 0) FROM lunches WHERE period_id = p.id) +
          (SELECT COALESCE(SUM(cents), 0) FROM fare_payments WHERE period_id = p.id) AS spent
   FROM allowance_periods p
 `;
 
 export function allowanceBalance(period: AllowancePeriod) {
-  return period.startingCents + period.carriedCents + period.addedCents - period.spent;
+  return period.startingCents + period.carriedCents + period.addedCents + period.correctionCents - period.spent;
 }
 
 async function createAllowancePeriods(tx: SQLiteDatabase) {
@@ -99,6 +101,32 @@ async function migrateLedger(db: SQLiteDatabase) {
           CHECK (carry_previous IN (0, 1));
         UPDATE allowance_periods SET carry_previous = 1 WHERE carried_cents > 0;
         PRAGMA user_version = 2;
+      `);
+    }
+    if (version < 3) {
+      await tx.execAsync(`
+        ALTER TABLE lunches ADD COLUMN kind TEXT NOT NULL DEFAULT 'lunch';
+        ALTER TABLE fare_schedule ADD COLUMN day_fares TEXT NOT NULL DEFAULT '{}';
+        CREATE TABLE campus_overrides (
+          date_key TEXT PRIMARY KEY NOT NULL,
+          mode TEXT NOT NULL CHECK (mode IN ('keep', 'release'))
+        );
+        CREATE TABLE balance_corrections (
+          id INTEGER PRIMARY KEY,
+          period_id INTEGER NOT NULL REFERENCES allowance_periods (id),
+          cents INTEGER NOT NULL CHECK (cents <> 0),
+          logged_at INTEGER NOT NULL
+        );
+        CREATE INDEX corrections_by_period ON balance_corrections (period_id);
+        CREATE TABLE quick_add_presets (
+          kind TEXT PRIMARY KEY NOT NULL,
+          cents INTEGER NOT NULL CHECK (cents > 0)
+        );
+        INSERT INTO quick_add_presets (kind, cents)
+        SELECT 'lunch', lunch_cents FROM quick_add WHERE lunch_cents IS NOT NULL
+        UNION ALL
+        SELECT 'pamasahe', pamasahe_cents FROM quick_add WHERE pamasahe_cents IS NOT NULL;
+        PRAGMA user_version = 3;
       `);
     }
   });
@@ -169,28 +197,32 @@ export async function readToday(dateKey: string): Promise<Today> {
     SELECT COALESCE(SUM(cents), 0) AS paid FROM fare_payments WHERE paid_on = ?
   `, dateKey);
   const recent = period ? await readActivity(db, period.id, 5) : [];
-  const schedule = await db.getFirstAsync<{ fareCents: number; onsiteDays: string }>(`
-    SELECT fare_cents AS fareCents, onsite_days AS onsiteDays
+  const schedule = await db.getFirstAsync<{ fareCents: number; onsiteDays: string; dayFares: string }>(`
+    SELECT fare_cents AS fareCents, onsite_days AS onsiteDays, day_fares AS dayFares
     FROM fare_schedule WHERE id = 1
   `);
   const fareSchedule = schedule && {
     fareCents: schedule.fareCents,
     onsiteDays: JSON.parse(schedule.onsiteDays) as number[],
+    dayFares: JSON.parse(schedule.dayFares) as FareSchedule['dayFares'],
   };
-  const quickAdd = await db.getFirstAsync<QuickAddAmounts>(`
-    SELECT lunch_cents AS lunch, pamasahe_cents AS pamasahe FROM quick_add WHERE id = 1
-  `);
-  return { period, farePaidToday: fare?.paid ?? 0, dateKey, recent, fareSchedule,
-    quickAdd: quickAdd ?? { lunch: null, pamasahe: null } };
+  const override = await db.getFirstAsync<{ mode: CampusOverride }>(
+    'SELECT mode FROM campus_overrides WHERE date_key = ?', dateKey);
+  const presets = await db.getAllAsync<{ kind: ExpenseKind; cents: number }>('SELECT kind, cents FROM quick_add_presets');
+  const quickAdd = Object.fromEntries(presets.map(({ kind, cents }) => [kind, cents])) as QuickAddAmounts;
+  return { period, farePaidToday: fare?.paid ?? 0, dateKey, recent, fareSchedule, quickAdd,
+    campusOverride: override?.mode ?? null };
 }
 
 function readActivity(db: SQLiteDatabase, periodId: number, limit: number) {
   return db.getAllAsync<Activity>(`
-    SELECT id, 'lunch' AS kind, cents, logged_at AS loggedAt FROM lunches WHERE period_id = $period
+    SELECT id, kind, cents, logged_at AS loggedAt FROM lunches WHERE period_id = $period
     UNION ALL
     SELECT id, 'pamasahe' AS kind, cents, logged_at AS loggedAt FROM fare_payments WHERE period_id = $period
     UNION ALL
     SELECT id, 'baon' AS kind, cents, logged_at AS loggedAt FROM baon_topups WHERE period_id = $period
+    UNION ALL
+    SELECT id, 'correction' AS kind, cents, logged_at AS loggedAt FROM balance_corrections WHERE period_id = $period
     ORDER BY loggedAt DESC, id DESC, kind LIMIT $limit
   `, { $period: periodId, $limit: limit });
 }
@@ -238,14 +270,31 @@ export async function addBaon(cents: number) {
   if (!result.changes) throw new Error('Set an allowance before adding baon.');
 }
 
+export async function recordBalanceCorrection(periodId: number, actualCents: number) {
+  if (!Number.isSafeInteger(actualCents) || actualCents < 0) throw new Error('Enter a valid balance.');
+  const db = await getDatabase();
+  let difference = 0;
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    const period = await tx.getFirstAsync<AllowancePeriod>(
+      `${periodTotals} WHERE p.id = ? AND p.closed_at IS NULL`, periodId);
+    if (!period) throw new Error('Your allowance period changed. Check your balance again.');
+    difference = actualCents - allowanceBalance(period);
+    if (difference !== 0) {
+      await tx.runAsync('INSERT INTO balance_corrections (period_id, cents, logged_at) VALUES (?, ?, ?)',
+        period.id, difference, Date.now());
+    }
+  });
+  return difference;
+}
+
 export async function logExpense(kind: ExpenseKind, cents: number, date: Date): Promise<Expense> {
   const db = await getDatabase();
   const loggedAt = date.getTime();
-  const result = kind === 'lunch'
+  const result = kind !== 'pamasahe'
     ? await db.runAsync(`
-      INSERT INTO lunches (period_id, cents, logged_at)
-      SELECT id, ?, ? FROM allowance_periods WHERE closed_at IS NULL
-    `, cents, loggedAt)
+      INSERT INTO lunches (period_id, kind, cents, logged_at)
+      SELECT id, ?, ?, ? FROM allowance_periods WHERE closed_at IS NULL
+    `, kind, cents, loggedAt)
     : await db.runAsync(`
       INSERT INTO fare_payments (period_id, cents, paid_on, logged_at)
       SELECT id, ?, ?, ? FROM allowance_periods WHERE closed_at IS NULL
@@ -258,21 +307,25 @@ export async function undoExpense(expense: Expense) {
   const db = await getDatabase();
   const table = expenseTable(expense.kind);
   const result = await db.runAsync(`
-    DELETE FROM ${table} WHERE id = ? AND cents = ? AND logged_at = ?
+    DELETE FROM ${table} WHERE id = ? AND cents = ? AND logged_at = ? AND ${storedKind(expense.kind)} = ?
       AND period_id = (SELECT id FROM allowance_periods WHERE closed_at IS NULL)
-  `, expense.id, expense.cents, expense.loggedAt);
+  `, expense.id, expense.cents, expense.loggedAt, expense.kind);
   return result.changes === 1;
 }
 
 function expenseTable(kind: ExpenseKind) {
-  return kind === 'lunch' ? 'lunches' : 'fare_payments';
+  return kind === 'pamasahe' ? 'fare_payments' : 'lunches';
+}
+
+function storedKind(kind: ExpenseKind) {
+  return kind === 'pamasahe' ? "'pamasahe'" : 'kind';
 }
 
 async function findExpensePeriod(db: SQLiteDatabase, expense: Expense) {
   return db.getFirstAsync<{ periodId: number }>(`
     SELECT period_id AS periodId FROM ${expenseTable(expense.kind)}
-    WHERE id = ? AND cents = ? AND logged_at = ?
-  `, expense.id, expense.cents, expense.loggedAt);
+    WHERE id = ? AND cents = ? AND logged_at = ? AND ${storedKind(expense.kind)} = ?
+  `, expense.id, expense.cents, expense.loggedAt, expense.kind);
 }
 
 async function periodForDate(db: SQLiteDatabase, date: Date) {
@@ -348,18 +401,31 @@ export async function deleteExpense(expense: Expense) {
 
 export async function setQuickAdd(amounts: QuickAddAmounts) {
   const db = await getDatabase();
-  await db.runAsync(`
-    INSERT INTO quick_add (id, lunch_cents, pamasahe_cents) VALUES (1, ?, ?)
-    ON CONFLICT (id) DO UPDATE SET
-      lunch_cents = excluded.lunch_cents, pamasahe_cents = excluded.pamasahe_cents
-  `, amounts.lunch, amounts.pamasahe);
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    await tx.runAsync('DELETE FROM quick_add_presets');
+    for (const [kind, cents] of Object.entries(amounts)) {
+      await tx.runAsync('INSERT INTO quick_add_presets (kind, cents) VALUES (?, ?)', kind, cents);
+    }
+  });
 }
 
 export async function setFareSchedule(schedule: FareSchedule) {
   const db = await getDatabase();
   await db.runAsync(`
-    INSERT INTO fare_schedule (id, fare_cents, onsite_days) VALUES (1, ?, ?)
+    INSERT INTO fare_schedule (id, fare_cents, onsite_days, day_fares) VALUES (1, ?, ?, ?)
     ON CONFLICT (id) DO UPDATE SET
-      fare_cents = excluded.fare_cents, onsite_days = excluded.onsite_days
-  `, schedule.fareCents, JSON.stringify(schedule.onsiteDays));
+      fare_cents = excluded.fare_cents, onsite_days = excluded.onsite_days, day_fares = excluded.day_fares
+  `, schedule.fareCents, JSON.stringify(schedule.onsiteDays), JSON.stringify(schedule.dayFares));
+}
+
+export async function setCampusOverride(dateKey: string, mode: CampusOverride | null) {
+  const db = await getDatabase();
+  if (mode === null) {
+    await db.runAsync('DELETE FROM campus_overrides WHERE date_key = ?', dateKey);
+  } else {
+    await db.runAsync(`
+      INSERT INTO campus_overrides (date_key, mode) VALUES (?, ?)
+      ON CONFLICT (date_key) DO UPDATE SET mode = excluded.mode
+    `, dateKey, mode);
+  }
 }
