@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tabi</string>
+    <string name="today">Today</string>
+    <string name="balance">Allowance left</string>
+    <string name="allowance">Starting allowance</string>
+    <string name="spent">Spent on lunch</string>
+    <string name="set_allowance">Set allowance</string>
+    <string name="edit_allowance">Edit allowance</string>
+    <string name="log_lunch">Log lunch</string>
+    <string name="recent">Recent lunches</string>
+    <string name="lunch">Lunch</string>
+    <string name="loading">Opening your allowance…</string>
+    <string name="empty_setup">Set your allowance to start logging lunch.</string>
+    <string name="empty_lunch">Your lunches will show up here.</string>
+    <string name="offline">Saved on this device</string>
+    <string name="amount">Amount in pesos</string>
+    <string name="amount_hint">0.00</string>
+    <string name="allowance_help">Enter the amount you started with. Your logged lunches will stay.</string>
+    <string name="lunch_help">Enter what you paid for lunch.</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="retry">Try again</string>
+    <string name="allowance_error">Enter a peso amount with up to two decimal places.</string>
+    <string name="lunch_error">Enter an amount above ₱0 with up to two decimal places.</string>
+    <string name="read_error">Couldn’t open your allowance.</string>
+    <string name="save_error">Couldn’t finish saving. Check Today before trying again.</string>
+    <string name="saving">Saving…</string>
+    <string name="over_allowance">%1$s over your allowance</string>
+</resources>

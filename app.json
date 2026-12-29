@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Tabi",
+    "slug": "tabi",
+    "version": "0.1.0",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.lorenzoflores.tabi"
+    },
+    "plugins": [
+      "expo-sqlite"
+    ]
+  }
+}
