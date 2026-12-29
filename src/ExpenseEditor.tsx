@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
 import {
-  Alert, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable,
+  Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable,
   ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
-import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { deleteExpense, updateExpense, type Expense } from './ledger';
-import { activityLabel, colors, parseAmount } from './presentation';
+import { activityLabel, amount, colors, parseAmount } from './presentation';
+import { ConfirmPanel } from './ConfirmPanel';
+import { TabiCalendar } from './TabiCalendar';
 import { PocketPicker } from './TabiUI';
 
 const { paper, ink, green, lime, white } = colors;
@@ -23,7 +24,7 @@ export function ExpenseEditor({ expense, onClose, onChanged }: Props) {
   const [draft, setDraft] = useState(String(expense.cents / 100));
   const [date, setDate] = useState(() => new Date(expense.loggedAt));
   const [pocket, setPocket] = useState(expense.pocket);
-  const [showPicker, setShowPicker] = useState(false);
+  const [screen, setScreen] = useState<'edit' | 'date' | 'delete'>('edit');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
@@ -31,16 +32,7 @@ export function ExpenseEditor({ expense, onClose, onChanged }: Props) {
 
   function changeDate() {
     Keyboard.dismiss();
-    if (Platform.OS === 'android') {
-      DateTimePickerAndroid.open({
-        value: date,
-        mode: 'date',
-        maximumDate: new Date(),
-        onValueChange: (_event, nextDate) => setDate(nextDate),
-      });
-    } else {
-      setShowPicker((open) => !open);
-    }
+    setScreen('date');
   }
 
   async function change(operation: () => Promise<boolean>, failure: string) {
@@ -74,15 +66,18 @@ export function ExpenseEditor({ expense, onClose, onChanged }: Props) {
 
   function confirmDelete() {
     Keyboard.dismiss();
-    Alert.alert(`Delete ${label.toLowerCase()} entry?`, 'Your balance will update to reflect the removed expense.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive',
-        onPress: () => void change(() => deleteExpense(expense), 'Couldn’t delete the entry. Try again.') },
-    ], { cancelable: true });
+    setError('');
+    setScreen('delete');
   }
 
   function close() {
-    if (!busy.current) onClose();
+    if (busy.current) return;
+    if (screen === 'edit') {
+      onClose();
+    } else {
+      if (screen === 'delete') setError('');
+      setScreen('edit');
+    }
   }
 
   return (
@@ -90,6 +85,35 @@ export function ExpenseEditor({ expense, onClose, onChanged }: Props) {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
         <ScrollView contentContainerStyle={styles.layout} keyboardShouldPersistTaps="handled">
           <View accessibilityViewIsModal style={styles.dialog}>
+            {screen === 'date' && (
+              <TabiCalendar
+                title="Date paid"
+                value={date}
+                maximum={new Date()}
+                onCancel={close}
+                onConfirm={(next) => {
+                  setDate(next);
+                  setScreen('edit');
+                }}
+              />
+            )}
+            {screen === 'delete' && (
+              <ConfirmPanel
+                title={`Delete ${label.toLowerCase()} entry?`}
+                details={`${amount(expense.cents)} · ${dateLabel.format(expense.loggedAt)}`}
+                description="This removes the expense and updates your balance."
+                icon="trash-outline"
+                cancelLabel="Keep entry"
+                confirmLabel="Delete entry"
+                busyLabel="Deleting…"
+                busy={saving}
+                error={error}
+                onCancel={close}
+                onConfirm={() => void change(() => deleteExpense(expense), 'Couldn’t delete the entry. Try again.')}
+              />
+            )}
+            {screen === 'edit' && (
+              <>
             <Text accessibilityRole="header" style={styles.title}>Edit {label.toLowerCase()}</Text>
             <Text style={styles.label}>Amount in pesos</Text>
             <TextInput
@@ -118,17 +142,6 @@ export function ExpenseEditor({ expense, onClose, onChanged }: Props) {
               <Text style={styles.date}>{dateLabel.format(date)}</Text>
               <Text style={styles.action}>Change</Text>
             </Pressable>
-            {showPicker && (
-              <DateTimePicker
-                value={date}
-                mode="date"
-                maximumDate={new Date()}
-                onValueChange={(_event, nextDate) => {
-                  setDate(nextDate);
-                  setShowPicker(false);
-                }}
-              />
-            )}
             {error !== '' && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
             <View style={styles.actions}>
               <Pressable
@@ -150,6 +163,8 @@ export function ExpenseEditor({ expense, onClose, onChanged }: Props) {
                 </Pressable>
               </View>
             </View>
+              </>
+            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

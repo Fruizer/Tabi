@@ -21,24 +21,24 @@ Install [Expo Go](https://expo.dev/go) on your phone. Connect the phone and comp
 
 | Tab | What you can do |
 | --- | --- |
-| **Today** | See what’s free to spend and your suggested daily pace. Log an expense, preview a purchase with **Kaya pa ba?**, check your actual balance, or mark a no-spend day. |
-| **Plan** | Manage allowance periods, extra baon, next baon date, school schedules and fares, reserves and ipon goals, Cash and GCash, custom categories, and backups. |
+| **Today** | See what’s free to spend and your daily pace. Log an expense, add baon, check your balance, preview a purchase, change today’s campus plan, or open your weekly recap. |
+| **Plan** | Manage allowance periods, school schedules and fares, upcoming school changes, reserves and ipon goals, Cash and GCash, custom categories, and backups. |
 | **History** | Review current and past allowance periods, see a weekly recap, and filter activity by category or date. |
 
 ### Set up your allowance
 
 1. Tap **Set allowance** and enter your starting baon. Starting baon goes into your Cash pocket.
 2. In **Plan → Pamasahe**, pick your usual school days and set the total fare for each day, including the trip home. The schedule repeats weekly.
-3. In **Plan → Manage**, set your **Next baon date**. Today divides your free-to-spend amount across the calendar days before that date.
+3. Tap **Set your next baon date** on Today, or open **Next baon date** under **Plan → Allowance**. Today divides your free-to-spend amount across the calendar days before that date.
 
-When you get extra money, use **Add baon** in the current period. When a new allowance arrives, use **Start new allowance** and choose whether to carry over a positive balance. The closed period appears in History.
+When you get extra money, tap **Add baon** on Today. When a new allowance arrives, go to **Plan → Start new allowance** and choose whether to carry over a positive balance. The closed period appears in History.
 
 ### Spend and plan
 
 - **Log an expense** opens the category, pocket, and amount together. Save usual prices in the same form to prefill them next time. Each log offers **Undo**.
 - **Kaya pa ba?** previews your balance and fare coverage after a possible purchase.
 - **Balance check** compares the money you actually have with Tabi’s recorded balance. Log a missing expense or save a separate balance correction.
-- **No campus today** releases unused fare for the day or keeps it as a buffer. **School exceptions** lets you plan for an online class, cancellation, or extra campus day in advance.
+- **No campus today** appears on Today when you have school scheduled. It releases unused fare for the day or keeps it as a buffer. **One-time school changes** in Plan lets you schedule an online class, cancellation, or extra campus day in advance.
 - **Reserves and Ipon** earmarks money for an upcoming cost or a savings goal. **Cash and GCash** shows where your money is and records transfers between pockets.
 
 For example, ₱870 in your allowance with ₱320 reserved for fare and ₱100 set aside for ipon leaves **₱450 free to spend**. Logging an ₱80 ride already covered by the fare reserve lowers both the balance and the reserve by ₱80, so ₱450 stays free to spend.

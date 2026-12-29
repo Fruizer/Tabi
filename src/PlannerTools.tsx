@@ -10,6 +10,7 @@ import { chooseBackup, exportBackup, restoreBackup } from './backup';
 import { dateFromKey, pocketLabels, shiftDate, type Pocket, type SchoolException, type SetAsideKind } from './planning';
 import { amount, colors, parseAmount } from './presentation';
 import { localDateKey } from './schoolWeek';
+import { feedback, TapScale } from './motion';
 
 const { ink, muted, green, lime, white, paper } = colors;
 const friendlyDate = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -18,8 +19,8 @@ export const plannerTitles = {
   pace: 'Next baon date',
   setAsides: 'Reserves and Ipon',
   pockets: 'Cash and GCash',
-  exceptions: 'School exceptions',
-  categories: 'Custom categories',
+  exceptions: 'One-time school changes',
+  categories: 'Spending categories',
   backup: 'Backup and restore',
 };
 
@@ -66,11 +67,10 @@ export function Action({ label, onPress, primary = false, disabled = false }: {
   label: string; onPress: () => void; primary?: boolean; disabled?: boolean;
 }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
-      onPress={onPress} style={({ pressed }) => [styles.action, primary && styles.primary,
-        (pressed || disabled) && styles.inactive]}>
+    <TapScale accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+      onPress={onPress} surface={[styles.action, primary && styles.primary]}>
       <Text style={styles.actionText}>{label}</Text>
-    </Pressable>
+    </TapScale>
   );
 }
 
@@ -131,7 +131,10 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
     setMessage('');
     try {
       await operation();
-      if (refresh) await onChanged();
+      if (refresh) {
+        feedback('confirm');
+        await onChanged();
+      }
       setMessage(notice);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Couldn’t save that change. Try again.');
@@ -198,7 +201,7 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
     <ToolDialog title={plannerTitles[tool]} onClose={() => { if (!lock.current) onClose(); }}>
       {tool === 'pace' && (
         <>
-          <Text style={styles.secondary}>Tabi divides what’s free to spend across the days before your next baon.</Text>
+          <Text style={styles.secondary}>Pick the day you expect more baon. Today will show a suggested amount to spend per day until then.</Text>
           <DateField value={paceDate} onChange={setPaceDate} label="Next baon" minimum={date} />
           <Action label="Save date" primary disabled={busy || !period || !paceDate} onPress={() => {
             if (period && paceDate) void run(() => setNextBaon(period.id, paceDate), 'Next baon date saved.');
@@ -214,7 +217,8 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
         <>
           <Text style={styles.metric}>Cash · {amount(cash)}</Text>
           <Text style={styles.metric}>GCash · {amount(gcash)}</Text>
-          <Text style={styles.secondary}>Transfers change where your money is. Choose a pocket when you log spending or extra baon.</Text>
+          <Text style={styles.secondary}>Choose Cash or GCash when you log spending or add baon. Use a transfer when you move money between them.</Text>
+          <Text style={styles.label}>Transfer between pockets</Text>
           <View style={styles.row}>
             <Action label={pocket === 'cash' ? '✓ Cash to GCash' : 'Cash to GCash'} onPress={() => setPocket('cash')} />
             <Action label={pocket === 'gcash' ? '✓ GCash to Cash' : 'GCash to Cash'} onPress={() => setPocket('gcash')} />
@@ -234,7 +238,7 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
 
       {tool === 'setAsides' && (
         <>
-          <Text style={styles.secondary}>Money set aside here is removed from what’s free to spend. Edit or release it when you need it.</Text>
+          <Text style={styles.secondary}>Use a reserve for a planned cost and an Ipon goal for something you’re saving for. Both reduce what’s free to spend.</Text>
           {today.setAsides.map((item) => (
             <Action key={item.id} disabled={busy}
               label={`${item.name} · ${amount(item.cents)}${item.targetCents === null ? '' : ` of ${amount(item.targetCents)}`}`}
@@ -244,11 +248,13 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
             <>
               <Text style={styles.metric}>{setAside.kind === 'goal' ? 'Ipon goal' : 'Reserve'}</Text>
               <Field label="Name" value={name} onChange={setName} />
-              <Field label="Amount set aside" value={money} onChange={setMoney} money />
+              <Field label={setAside.kind === 'goal' ? 'Saved so far' : 'Amount to reserve'}
+                value={money} onChange={setMoney} money />
               {setAside.kind === 'goal' && <Field label="Target amount" value={target} onChange={setTarget} money />}
-              <Action label="Save set-aside" primary disabled={busy} onPress={saveAllocation} />
+              <Action label={setAside.kind === 'goal' ? 'Save Ipon goal' : 'Save reserve'}
+                primary disabled={busy} onPress={saveAllocation} />
               {setAside.id !== undefined && (
-                <Action label="Release set-aside" disabled={busy} onPress={() => {
+                <Action label={setAside.kind === 'goal' ? 'Release money and remove goal' : 'Release reserve'} disabled={busy} onPress={() => {
                   const id = setAside.id;
                   if (id !== undefined) void run(async () => {
                     await releaseSetAside(id);
@@ -269,7 +275,7 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
 
       {tool === 'exceptions' && (
         <>
-          <Text style={styles.secondary}>Change one date without changing your usual school days.</Text>
+          <Text style={styles.secondary}>Pick a date for an online class, cancellation, or extra campus day.</Text>
           {today.schoolExceptions.map((entry) => (
             <Action key={entry.dateKey} disabled={busy}
               label={`${friendlyDate.format(dateFromKey(entry.dateKey))} · ${entry.reason === 'online' ? 'Online class'
@@ -305,6 +311,7 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
 
       {tool === 'categories' && (
         <>
+          <Text style={styles.secondary}>New categories appear when you log an expense.</Text>
           <Text style={styles.secondary}>{today.categories.map((entry) => entry.name).join(' · ')}</Text>
           <Field label="New category name" value={name} onChange={setName} />
           <Action label="Add category" primary disabled={busy || !name.trim()} onPress={() => void run(async () => {
@@ -317,9 +324,9 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
       {tool === 'backup' && (
         <>
           <Text style={styles.secondary}>Save a backup file to your phone, or restore one you already saved.</Text>
-          <Action label="Export backup" primary disabled={busy}
+          <Action label="Save backup file" primary disabled={busy}
             onPress={() => void run(() => exportBackup(Platform.OS === 'android'), 'Backup saved.', false)} />
-          <Action label="Choose backup to restore" disabled={busy} onPress={() => void importFile()} />
+          <Action label="Restore from file" disabled={busy} onPress={() => void importFile()} />
         </>
       )}
       {message !== '' && <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>}
@@ -344,7 +351,6 @@ const styles = StyleSheet.create({
     borderRadius: 11, backgroundColor: '#E7EEE3', flexShrink: 1 },
   actionText: { color: green, fontSize: 15, fontWeight: '600' },
   primary: { backgroundColor: lime },
-  inactive: { opacity: 0.58 },
   field: { gap: 4 },
   label: { color: ink, fontSize: 14, fontWeight: '600' },
   input: { color: ink, fontSize: 17, minHeight: 48, paddingHorizontal: 12, borderRadius: 11,

@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import Animated from 'react-native-reanimated';
 import {
   addBaon, allowanceBalance, logExpense, readToday, recordBalanceCorrection, setAllowance,
   setCampusOverride, setFareSchedule, setNoSpend, setQuickAdd, startNewAllowance, undoExpense,
@@ -20,8 +21,9 @@ import { fareReserve, localDateKey, previewPurchase, schoolDayIndex, schoolDays,
   type CampusOverride, type FareSchedule } from './src/schoolWeek';
 import { amount, colors, parseAmount } from './src/presentation';
 import { PlannerTools, type PlannerTool } from './src/PlannerTools';
-import type { Pocket } from './src/planning';
+import { pocketLabels, type Pocket } from './src/planning';
 import { WeeklyRecap } from './src/WeeklyRecap';
+import { feedback, noticeIn, noticeOut } from './src/motion';
 
 const { paper, ink, muted, green, lime, white } = colors;
 
@@ -140,6 +142,8 @@ function Tabi() {
   const fareSchedule = today?.fareSchedule ?? null;
   const farePaidToday = today?.dateKey === dateKey ? today.farePaidToday : 0;
   const campusOverride = today?.dateKey === dateKey ? today.campusOverride : null;
+  const campusAction = campusOverride ? 'Change today’s school plan'
+    : fareSchedule?.onsiteDays.includes(schoolDayIndex(date)) ? 'No campus today' : null;
   const { reserved, reservedToday } = fareReserve(date, fareSchedule, farePaidToday, today?.schoolExceptions ?? []);
   const otherReserved = today?.setAsides.reduce((total, entry) => total + entry.cents, 0) ?? 0;
   const categories = today?.categories ?? builtInCategories;
@@ -290,10 +294,15 @@ function Tabi() {
     } else if (form === 'newAllowance') {
       await saveForm(async () => {
         await startNewAllowance(cents, carryBalance);
+        feedback('confirm');
         setQuickNotice({ message: 'New allowance started' });
       }, 'Couldn’t start a new allowance. Try again.');
     } else if (form === 'topUp') {
-      await saveForm(() => addBaon(cents, pocket));
+      await saveForm(async () => {
+        await addBaon(cents, pocket);
+        feedback('confirm');
+        setQuickNotice({ message: `${amount(cents)} added to ${pocketLabels[pocket]}` });
+      });
     } else if (form === 'schedule') {
       const dayFares: FareSchedule['dayFares'] = {};
       for (const day of onsiteDays) {
@@ -315,6 +324,7 @@ function Tabi() {
     } else if (form === 'expense' && expenseKind !== null) {
       await saveForm(async () => {
         const expense = await recordExpense(expenseKind, cents);
+        feedback('confirm');
         setQuickNotice({ message: `${expenseName(expenseKind)} logged · ${amount(cents)}`, expense });
       });
     }
@@ -333,6 +343,7 @@ function Tabi() {
   function undoQuickAdd(expense: Expense) {
     return write(async () => {
       const removed = await undoExpense(expense);
+      if (removed) feedback('select');
       setQuickNotice({ message: removed ? `${expenseName(expense.kind)} entry undone` : 'Entry already removed' });
     }, () => setQuickNotice({ message: 'Couldn’t undo that entry. Try again.', expense }));
   }
@@ -362,6 +373,7 @@ function Tabi() {
 
   return (
     <SafeAreaView style={styles.screen}>
+      <View style={styles.content}>
       {tab === 'today' && (
         <TodayView
           date={dayFormat.format(date)}
@@ -379,6 +391,12 @@ function Tabi() {
           onRetry={() => void refresh()}
           onNoSpend={(checked) => void write(() => setNoSpend(new Date(), checked),
             () => setQuickNotice({ message: 'Couldn’t update today’s check-in.' }))}
+          onAddBaon={() => showAmountForm('topUp')}
+          onPace={() => setPlannerTool('pace')}
+          onPockets={() => setPlannerTool('pockets')}
+          onRecap={() => setRecapOpen(true)}
+          campusAction={campusAction}
+          onCampus={() => showAmountForm('noCampus')}
         />
       )}
       {tab === 'plan' && (
@@ -404,7 +422,13 @@ function Tabi() {
       )}
 
       {quickNotice && (
-        <View style={styles.noticeContainer}>
+        <Animated.View
+          key={undoable ? `${undoable.kind}-${undoable.id}` : quickNotice.message}
+          pointerEvents="box-none"
+          entering={noticeIn}
+          exiting={noticeOut}
+          style={styles.noticeContainer}
+        >
           <View style={styles.notice}>
             <Text accessibilityLiveRegion="polite" style={styles.noticeMessage}>{quickNotice.message}</Text>
             {undoable && (
@@ -427,8 +451,9 @@ function Tabi() {
               <Text style={styles.noticeClose}>×</Text>
             </Pressable>
           </View>
-        </View>
+        </Animated.View>
       )}
+      </View>
 
       <TabBar selected={tab} onSelect={selectTab} />
 
@@ -761,6 +786,7 @@ function Tabi() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: paper },
+  content: { flex: 1 },
   secondary: { color: muted, fontSize: 15 },
   primary: { minHeight: 56, backgroundColor: lime, borderRadius: 18,
     alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
@@ -769,7 +795,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.8 },
   disabled: { opacity: 0.5 },
   sectionTitle: { color: ink, fontSize: 21, fontWeight: '700' },
-  noticeContainer: { alignItems: 'center', paddingHorizontal: 14, paddingBottom: 8 },
+  noticeContainer: { position: 'absolute', left: 0, right: 0, bottom: 8, alignItems: 'center', paddingHorizontal: 14 },
   notice: { width: '100%', maxWidth: 496, backgroundColor: green, borderRadius: 16,
     flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 2 },
   noticeMessage: { color: white, fontSize: 14, fontWeight: '600', paddingVertical: 8, flex: 1 },
