@@ -1,4 +1,7 @@
-import type { FareSchedule } from './ledger';
+export type FareSchedule = {
+  fareCents: number;
+  onsiteDays: number[];
+};
 
 export const schoolDays = [
   'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
