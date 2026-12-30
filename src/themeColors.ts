@@ -96,6 +96,57 @@ export const themePresets = {
       hero: '#473022', heroMuted: '#F2DECD', heroAccent: '#FFDDA9',
     },
   },
+  ocean: {
+    label: 'Ocean',
+    light: {
+      ...light,
+      background: '#EFF6FC', surface: '#FAFDFF', text: '#183149', muted: '#4A6074',
+      accent: '#245A8D', tint: '#DBEBF9', line: '#CCDFEE', outline: '#597A95',
+      primary: '#C6E3FF', onPrimary: '#143857', selected: '#22527F',
+      hero: '#163D62', heroMuted: '#DFECFA', heroAccent: '#B8DAFA',
+    },
+    dark: {
+      ...dark,
+      background: '#101B26', surface: '#192837', text: '#EFF7FF', muted: '#B7CADD',
+      accent: '#ABD4FE', tint: '#263F55', line: '#385268', outline: '#7899B5',
+      primary: '#B4D8FC', onPrimary: '#102B44', selected: '#A8CFF6', onSelected: '#112C45',
+      hero: '#213F59', heroMuted: '#DCEBFA', heroAccent: '#BDE0FF',
+    },
+  },
+  rose: {
+    label: 'Rose',
+    light: {
+      ...light,
+      background: '#FBF0F2', surface: '#FFF9FA', text: '#402630', muted: '#75535E',
+      accent: '#863C58', tint: '#F4DFE7', line: '#EBD5DB', outline: '#9B6D7C',
+      primary: '#F7CEDB', onPrimary: '#4B2231', selected: '#803550',
+      hero: '#65344B', heroMuted: '#F6E0E8', heroAccent: '#FFD2E1',
+    },
+    dark: {
+      ...dark,
+      background: '#24161D', surface: '#302129', text: '#FFF4F8', muted: '#DFC5CF',
+      accent: '#F4B8CB', tint: '#472C39', line: '#5C3D4B', outline: '#A68092',
+      primary: '#F6BDCF', onPrimary: '#411E2D', selected: '#EAB0C4', onSelected: '#3F1F2D',
+      hero: '#492F3D', heroMuted: '#F1DDE6', heroAccent: '#FFD0E0',
+    },
+  },
+  slate: {
+    label: 'Slate',
+    light: {
+      ...light,
+      background: '#F1F3F5', surface: '#FCFDFE', text: '#252D37', muted: '#505E6C',
+      accent: '#3F5063', tint: '#E0E6ED', line: '#D5DDE5', outline: '#647484',
+      primary: '#D4E1EE', onPrimary: '#25394E', selected: '#3A4B5D',
+      hero: '#303D4D', heroMuted: '#DFE7EF', heroAccent: '#D0DFEE',
+    },
+    dark: {
+      ...dark,
+      background: '#171A20', surface: '#222730', text: '#F5F7FA', muted: '#BEC9D6',
+      accent: '#C1D3EA', tint: '#323E4E', line: '#404C5B', outline: '#8394AB',
+      primary: '#C5D7ED', onPrimary: '#223043', selected: '#B8CDE6', onSelected: '#1C293A',
+      hero: '#2C3848', heroMuted: '#DFE7F3', heroAccent: '#D0E2F7',
+    },
+  },
 } as const satisfies Record<string, { label: string; light: ThemeColors; dark: ThemeColors }>;
 
 export type Palette = keyof typeof themePresets;

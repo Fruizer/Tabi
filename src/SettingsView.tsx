@@ -51,7 +51,7 @@ export function SettingsView({ onTool, onTour, disabled }: {
             const active = palette === choice;
             return (
               <PressFeedback key={choice} accessibilityRole="radio" accessibilityLabel={preset.label}
-                accessibilityState={{ checked: active }} onPress={() => setPalette(choice)} style={styles.choiceSlot}
+                accessibilityState={{ checked: active }} onPress={() => setPalette(choice)} style={styles.paletteSlot}
                 surface={[styles.paletteChoice, active && styles.selected]}>
                 <View style={[styles.preview, { backgroundColor: preview.background, borderColor: preview.outline }]}
                   importantForAccessibility="no-hide-descendants">
@@ -102,6 +102,7 @@ const useStyles = themedStyles((colors) => ({
   paletteHeading: { color: colors.muted, fontSize: 14, fontWeight: '700', marginTop: 4 },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   choiceSlot: { flexBasis: 72, flexGrow: 1, flexShrink: 1 },
+  paletteSlot: { flexBasis: '30%', flexGrow: 1 },
   modeChoice: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center',
     justifyContent: 'center', gap: 5, padding: 6, borderRadius: 13, borderWidth: 1,
     borderColor: colors.line, backgroundColor: colors.surface },

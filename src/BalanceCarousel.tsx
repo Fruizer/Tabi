@@ -1,102 +1,34 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { I18nManager, Pressable, View } from 'react-native';
-import { usePanGesture } from 'react-native-gesture-handler';
-import Animated, { cancelAnimation, interpolateColor, useAnimatedScrollHandler, useAnimatedStyle,
-  useReducedMotion, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
-import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
-import { easeOut, feedback } from './motion';
+import Animated, { interpolateColor, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue,
+  type SharedValue } from 'react-native-reanimated';
+import { isCarouselTouch } from './swipeNavigation';
 import { themedStyles } from './theme';
+import { useSwipePages } from './useSwipePages';
 
 const pages = ['Free to spend', 'Ipon'] as const;
 const rtl = I18nManager.isRTL;
-const direction = rtl ? 1 : -1;
 const dotTargetSize = 44;
 const pillWidth = 19;
 const dotWidth = 7;
 
-export function useTodayCarousel(onTabSwipe?: (direction: -1 | 1) => void) {
-  const reducedMotion = useReducedMotion();
-  const [page, setPage] = useState(0);
-  const bounds = useSharedValue({ top: 0, bottom: 0, width: 0 });
+export function useTodayCarousel() {
+  const width = useSharedValue(0);
+  const bounds = useSharedValue({ top: 0, bottom: 0 });
   const scrollY = useSharedValue(0);
-  const draggingCard = useSharedValue(false);
-  const position = useSharedValue(0);
-  const start = useSharedValue(0);
-  const target = useSharedValue(0);
-
-  const reportPage = useCallback((next: number) => {
-    setPage(next);
-    feedback('select');
-  }, []);
+  const track = useSwipePages(pages.length, width);
 
   const onScroll = useAnimatedScrollHandler(({ contentOffset }) => {
     scrollY.set(contentOffset.y);
   });
 
-  const swipe = usePanGesture({
-    enabled: !!onTabSwipe,
-    activeOffsetX: [-9, 9],
-    failOffsetY: [-12, 12],
-    maxPointers: 1,
-    onBegin: ({ y }) => {
-      'worklet';
-      const origin = y + scrollY.get();
-      const { top, bottom, width } = bounds.get();
-      draggingCard.set(width > 0 && origin >= top && origin < bottom);
-    },
-    onActivate: () => {
-      'worklet';
-      if (!draggingCard.get()) return;
-      cancelAnimation(position);
-      start.set(position.get());
-    },
-    onUpdate: ({ translationX }) => {
-      'worklet';
-      if (!draggingCard.get()) return;
-      const next = start.get() + direction * translationX / Math.max(1, bounds.get().width);
-      const limit = Math.max(0, Math.min(1, next));
-      position.set(limit + Math.max(-0.15, Math.min(0.15, (next - limit) * 0.2)));
-    },
-    onDeactivate: ({ canceled, translationX, translationY, velocityX }) => {
-      'worklet';
-      const distance = Math.abs(translationX);
-      const flick = distance >= 14 && velocityX * Math.sign(translationX) >= 500;
-
-      if (!draggingCard.get()) {
-        const next = translationX < 0 ? 1 : -1;
-        if (!canceled && onTabSwipe && distance >= Math.abs(translationY) * 1.15
-          && (distance >= 36 || flick) && next === (rtl ? -1 : 1)) {
-          scheduleOnRN(onTabSwipe, next);
-        }
-        return;
-      }
-
-      const cardWidth = Math.max(1, bounds.get().width);
-      const turnPage = distance >= Math.min(76, cardWidth * 0.27) || flick;
-      const next = canceled ? target.get()
-        : turnPage ? Number(direction * translationX > 0) : Number(position.get() >= 0.5);
-      if (next !== target.get()) {
-        target.set(next);
-        scheduleOnRN(reportPage, next);
-      }
-      position.set(reducedMotion ? next : withSpring(next, {
-        velocity: canceled ? 0 : direction * velocityX / cardWidth,
-        stiffness: 390, damping: 36, overshootClamping: true,
-      }));
-    },
-  });
-
-  function selectPage(next: number) {
-    scheduleOnUI(() => {
-      'worklet';
-      if (next === target.get()) return;
-      target.set(next);
-      position.set(reducedMotion ? next : withTiming(next, { duration: 180, easing: easeOut }));
-      scheduleOnRN(reportPage, next);
-    });
+  function containsTouch(y: number) {
+    'worklet';
+    const { top, bottom } = bounds.get();
+    return isCarouselTouch(y, scrollY.get(), top, bottom);
   }
 
-  return { page, position, bounds, selectPage, onScroll, swipe };
+  return { ...track, width, bounds, onScroll, containsTouch };
 }
 
 export function BalanceCarousel({ balance, ipon, carousel }: {
@@ -105,18 +37,19 @@ export function BalanceCarousel({ balance, ipon, carousel }: {
   carousel: ReturnType<typeof useTodayCarousel>;
 }) {
   const { styles } = useStyles();
-  const { page, position, bounds, selectPage } = carousel;
+  const { page, position, width, bounds, select } = carousel;
   const slide = useAnimatedStyle(() => {
-    const width = bounds.get().width;
+    const cardWidth = width.get();
     return {
-      opacity: width > 0 ? 1 : 0,
-      transform: [{ translateX: -(rtl ? 1 - position.get() : position.get()) * width }],
+      opacity: cardWidth > 0 ? 1 : 0,
+      transform: [{ translateX: -(rtl ? 1 - position.get() : position.get()) * cardWidth }],
     };
   });
 
   return (
     <View onLayout={({ nativeEvent: { layout } }) => {
-      bounds.set({ top: layout.y, bottom: layout.y + layout.height, width: layout.width });
+      width.set(layout.width);
+      bounds.set({ top: layout.y, bottom: layout.y + layout.height });
     }}>
       <View style={styles.viewport}>
         <Animated.View style={[styles.track, slide]}>
@@ -132,7 +65,7 @@ export function BalanceCarousel({ balance, ipon, carousel }: {
       <View accessibilityRole="tabbar" accessibilityLabel="Today balance cards" style={styles.dots}>
         {pages.map((label, index) => (
           <BalanceDot key={label} label={label} index={index} position={position}
-            selected={index === page} onPress={() => selectPage(index)} />
+            selected={index === page} onPress={() => select(index)} />
         ))}
       </View>
     </View>

@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
-  AccessibilityInfo, AppState, BackHandler, I18nManager, Modal, Platform, Pressable,
-  Switch, Text, View, type ViewProps,
+  AccessibilityInfo, AppState, BackHandler, Modal, Platform, Pressable, Switch, Text, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
-import Animated, { useEvent, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useReducedMotion } from 'react-native-reanimated';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import PagerView, { type PagerViewOnPageScrollEvent } from 'react-native-pager-view';
 import {
   addBaon, allowanceBalance, logExpense, readToday, recordBalanceCorrection, setAllowance,
   setCampusOverride, setFareSchedule, setNoSpend, setQuickAdd, startNewAllowance, undoExpense,
@@ -23,8 +21,8 @@ import { ExpenseEditor } from './src/ExpenseEditor';
 import { PlanView } from './src/PlanView';
 import { SettingsView } from './src/SettingsView';
 import { useSetupProgress } from './src/setupProgress';
-import { PocketPicker, TabBar, tabOrder, type Tab } from './src/TabiUI';
-import { SwipeArea } from './src/SwipeArea';
+import { PocketPicker, TabBar, type Tab } from './src/TabiUI';
+import { TabPager, useTabPager } from './src/TabPager';
 import { TodayView } from './src/TodayView';
 import { TabiTour } from './src/TabiTour';
 import { fareReserve, localDateKey, previewPurchase, schoolDayIndex, schoolDays,
@@ -33,7 +31,7 @@ import { amount, parseAmount } from './src/presentation';
 import { PlannerTools, type PlannerTool } from './src/PlannerTools';
 import { pocketLabels, type Pocket } from './src/planning';
 import { WeeklyRecap } from './src/WeeklyRecap';
-import { dialogDuration, easeOut, feedback, PressFeedback } from './src/motion';
+import { dialogDuration, feedback, PressFeedback } from './src/motion';
 import { ThemeProvider, ThemedTextInput as TextInput, themedStyles, useTheme } from './src/theme';
 
 const dayFormat = new Intl.DateTimeFormat('en-PH', {
@@ -41,8 +39,6 @@ const dayFormat = new Intl.DateTimeFormat('en-PH', {
 });
 type Form = 'expense' | 'allowance' | 'schedule' | 'quickAdd' | 'newAllowance' | 'topUp'
   | 'preview' | 'balanceCheck' | 'noCampus';
-
-const AnimatedPager = Animated.createAnimatedComponent(PagerView);
 
 export default function App() {
   return <ThemeProvider><TabiShell /></ThemeProvider>;
@@ -62,15 +58,6 @@ function TabiShell() {
   );
 }
 
-function pageAccessibility(active: boolean): Pick<ViewProps,
-  'accessibilityElementsHidden' | 'importantForAccessibility' | 'pointerEvents'> {
-  return {
-    accessibilityElementsHidden: !active,
-    importantForAccessibility: active ? 'auto' : 'no-hide-descendants',
-    pointerEvents: active ? 'auto' : 'none',
-  };
-}
-
 function Tabi() {
   const { colors, styles } = useStyles();
   const [today, setToday] = useState<Today | null>(null);
@@ -87,7 +74,8 @@ function Tabi() {
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [expenseAmountEdited, setExpenseAmountEdited] = useState(false);
   const [carryBalance, setCarryBalance] = useState(false);
-  const [tab, setTab] = useState<Tab>('today');
+  const navigation = useTabPager(today?.period != null);
+  const { tab, goToTab } = navigation;
   const [historyPeriod, setHistoryPeriod] = useState<number | null>(null);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [historyRevision, setHistoryRevision] = useState(0);
@@ -102,32 +90,7 @@ function Tabi() {
   const latestRead = useRef(0);
   const amountInput = useRef<ComponentRef<typeof TextInput>>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const pager = useRef<PagerView>(null);
-  const requestedTab = useRef<Tab | null>(null);
   const reducedMotion = useReducedMotion();
-  const highlightPosition = useSharedValue(0);
-  const followPager = useSharedValue(true);
-  const trackPage = useEvent<PagerViewOnPageScrollEvent>(({ position, offset }) => {
-    'worklet';
-    if (followPager.get()) {
-      highlightPosition.set(Math.max(0, Math.min(tabOrder.length - 1, position + offset)));
-    }
-  }, ['onPageScroll']);
-
-  const goToTab = useCallback((next: Tab, animated = false) => {
-    if (!pager.current) return;
-    const position = tabOrder.indexOf(next);
-    requestedTab.current = next;
-    followPager.set(false);
-    setTab(next);
-    if (animated && !reducedMotion) {
-      highlightPosition.set(withTiming(position, { duration: 145, easing: easeOut }));
-      pager.current.setPage(position);
-    } else {
-      highlightPosition.set(position);
-      pager.current.setPageWithoutAnimation(position);
-    }
-  }, [followPager, highlightPosition, reducedMotion]);
 
   useEffect(() => () => clearTimeout(focusTimer.current), [form]);
 
@@ -433,26 +396,10 @@ function Tabi() {
     void refresh();
   }
 
-  const tabPosition = tabOrder.indexOf(tab);
-  // Today routes horizontal swipes by their starting point when the carousel is visible.
-  const todayHandlesSwipes = tab === 'today' && balance !== null;
-  // Keep the native pager out of the Today-to-Plan touch handoff while the slide settles.
-  const planHandlesSwipes = tab === 'plan';
-  const useTabSwipe = reducedMotion && !todayHandlesSwipes && !planHandlesSwipes;
-
   function selectTab(next: Tab) {
-    if (next === tab) {
-      if (next === 'history') setHistoryPeriod(null);
-      return;
-    }
-    feedback('select');
+    if (next === 'history' && next === tab) setHistoryPeriod(null);
     goToTab(next, true);
   }
-
-  const swipeTab = useCallback((direction: -1 | 1) => {
-    const next = tabOrder[tabPosition + (I18nManager.isRTL ? -direction : direction)];
-    if (next) goToTab(next, true);
-  }, [goToTab, tabPosition]);
 
   const formActions = (
     <>
@@ -490,96 +437,61 @@ function Tabi() {
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.content}>
-        <SwipeArea
-          previous={useTabSwipe && (I18nManager.isRTL ? tabPosition < tabOrder.length - 1 : tabPosition > 0)}
-          next={useTabSwipe && (I18nManager.isRTL ? tabPosition > 0 : tabPosition < tabOrder.length - 1)}
-          onSwipe={swipeTab}
-        >
-          <AnimatedPager
-            ref={pager}
-            initialPage={0}
-            offscreenPageLimit={tabOrder.length - 1}
-            scrollEnabled={!reducedMotion && !todayHandlesSwipes && !planHandlesSwipes}
-            overdrag={false}
-            style={styles.content}
-            onPageScroll={trackPage}
-            onPageScrollStateChanged={({ nativeEvent }) => {
-              if (nativeEvent.pageScrollState === 'dragging') {
-                requestedTab.current = null;
-                followPager.set(true);
-              }
-            }}
-            onPageSelected={({ nativeEvent: { position } }) => {
-              const next = tabOrder[position];
-              const target = requestedTab.current;
-              if (!next || (target !== null && next !== target)) return;
-              requestedTab.current = null;
-              if (target === null) {
-                highlightPosition.set(position);
-                if (next !== tab) feedback('select');
-              }
-              setTab(next);
-            }}
-          >
-            <View key="today" collapsable={false} {...pageAccessibility(tab === 'today')}>
-              <TodayView
-                date={dayFormat.format(date)}
-                today={today}
-                balance={balance}
-                freeToSpend={freeToSpend}
-                hasSetAsides={reserved + otherReserved > 0}
-                loading={loading}
-                saving={saving}
-                onLog={() => showAmountForm('expense')}
-                onPreview={() => showAmountForm('preview')}
-                onBalanceCheck={() => showAmountForm('balanceCheck')}
-                onBreakdown={() => setBreakdownOpen(true)}
-                onEdit={setEditingExpense}
-                onSetup={() => showAmountForm('allowance')}
-                setupStep={setup.step}
-                onSetupFare={() => showAmountForm('schedule')}
-                onSkipSetup={setup.skip}
-                onRetry={() => void refresh()}
-                onNoSpend={(checked) => void write(() => setNoSpend(new Date(), checked),
-                  () => setQuickNotice({ message: 'Couldn’t update today’s check-in.' }))}
-                onAddBaon={() => showAmountForm('topUp')}
-                onPace={() => setPlannerTool('pace')}
-                onPockets={() => setPlannerTool('pockets')}
-                onIpon={() => setPlannerTool('ipon')}
-                onTabSwipe={todayHandlesSwipes ? swipeTab : undefined}
-                onRecap={() => setRecapOpen(true)}
-                campusAction={campusAction}
-                onCampus={() => showAmountForm('noCampus')}
-              />
-            </View>
-            <View key="plan" collapsable={false} {...pageAccessibility(tab === 'plan')}>
-              <SwipeArea onSwipe={swipeTab}>
-                <PlanView
-                  today={today}
-                  balance={balance}
-                  reservedToday={reservedToday}
-                  date={date}
-                  disabled={today === null || loading || saving}
-                  onAction={showAmountForm}
-                  onTool={setPlannerTool}
-                />
-              </SwipeArea>
-            </View>
-            <View key="history" collapsable={false} {...pageAccessibility(tab === 'history')}>
-              <AllowanceHistory
-                periodId={historyPeriod}
-                onSelectPeriod={setHistoryPeriod}
-                onEditExpense={setEditingExpense}
-                revision={historyRevision}
-                categories={categories}
-                onRecap={() => setRecapOpen(true)}
-              />
-            </View>
-            <View key="settings" collapsable={false} {...pageAccessibility(tab === 'settings')}>
-              <SettingsView onTool={setPlannerTool} onTour={setup.openTour} disabled={today === null || loading || saving} />
-            </View>
-          </AnimatedPager>
-        </SwipeArea>
+        <TabPager navigation={navigation} pages={{
+          today: (
+            <TodayView
+              date={dayFormat.format(date)}
+              today={today}
+              balance={balance}
+              freeToSpend={freeToSpend}
+              hasSetAsides={reserved + otherReserved > 0}
+              loading={loading}
+              saving={saving}
+              onLog={() => showAmountForm('expense')}
+              onPreview={() => showAmountForm('preview')}
+              onBalanceCheck={() => showAmountForm('balanceCheck')}
+              onBreakdown={() => setBreakdownOpen(true)}
+              onEdit={setEditingExpense}
+              onSetup={() => showAmountForm('allowance')}
+              setupStep={setup.step}
+              onSetupFare={() => showAmountForm('schedule')}
+              onSkipSetup={setup.skip}
+              onRetry={() => void refresh()}
+              onNoSpend={(checked) => void write(() => setNoSpend(new Date(), checked),
+                () => setQuickNotice({ message: 'Couldn’t update today’s check-in.' }))}
+              onAddBaon={() => showAmountForm('topUp')}
+              onPace={() => setPlannerTool('pace')}
+              onPockets={() => setPlannerTool('pockets')}
+              onIpon={() => setPlannerTool('ipon')}
+              carousel={navigation.carousel}
+              onRecap={() => setRecapOpen(true)}
+              campusAction={campusAction}
+              onCampus={() => showAmountForm('noCampus')}
+            />
+          ),
+          plan: (
+            <PlanView
+              today={today}
+              balance={balance}
+              reservedToday={reservedToday}
+              date={date}
+              disabled={today === null || loading || saving}
+              onAction={showAmountForm}
+              onTool={setPlannerTool}
+            />
+          ),
+          history: (
+            <AllowanceHistory
+              periodId={historyPeriod}
+              onSelectPeriod={setHistoryPeriod}
+              onEditExpense={setEditingExpense}
+              revision={historyRevision}
+              categories={categories}
+              onRecap={() => setRecapOpen(true)}
+            />
+          ),
+          settings: <SettingsView onTool={setPlannerTool} onTour={setup.openTour} disabled={today === null || loading || saving} />,
+        }} />
 
         {quickNotice && (
           <ActivityNotice
@@ -593,7 +505,7 @@ function Tabi() {
           />
         )}
       </View>
-      <TabBar selected={tab} position={highlightPosition} onSelect={selectTab} />
+      <TabBar selected={tab} position={navigation.position} onSelect={selectTab} />
 
       <Modal
         onRequestClose={dismiss}
