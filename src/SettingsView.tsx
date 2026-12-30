@@ -15,10 +15,12 @@ const appearances = [
 const settings = [
   { tool: 'categories', icon: 'pricetag-outline', detail: 'Add custom labels for expenses.' },
   { tool: 'backup', icon: 'folder-outline', detail: 'Save a copy of your records or load a backup file.' },
+  { tool: 'tour', icon: 'compass-outline', detail: 'See how Today, Plan, and History work.' },
 ] as const;
 
-export function SettingsView({ onTool, disabled }: {
-  onTool: (tool: typeof settings[number]['tool']) => void;
+export function SettingsView({ onTool, onTour, disabled }: {
+  onTool: (tool: Exclude<typeof settings[number]['tool'], 'tour'>) => void;
+  onTour: () => void;
   disabled: boolean;
 }) {
   const { colors, styles, appearance, mode, palette, setAppearance, setPalette } = useStyles();
@@ -68,20 +70,24 @@ export function SettingsView({ onTool, disabled }: {
         </View>
       </View>
       <View style={styles.group}>
-        {settings.map(({ tool, icon, detail }, index) => (
-          <PressFeedback key={tool} accessibilityRole="button" accessibilityLabel={plannerTitles[tool]}
-            accessibilityHint={detail} disabled={disabled} onPress={() => onTool(tool)}
-            surface={[styles.row, index > 0 && styles.divided]}>
-            <View style={styles.icon}>
-              <Ionicons name={icon} color={colors.accent} size={19} importantForAccessibility="no" />
-            </View>
-            <View style={styles.copy}>
-              <Text style={styles.label}>{plannerTitles[tool]}</Text>
-              <Text style={styles.detail}>{detail}</Text>
-            </View>
-            <Ionicons name="chevron-forward" color={colors.muted} size={16} importantForAccessibility="no" />
-          </PressFeedback>
-        ))}
+        {settings.map(({ tool, icon, detail }, index) => {
+          const label = tool === 'tour' ? 'Take a tour again' : plannerTitles[tool];
+          return (
+            <PressFeedback key={tool} accessibilityRole="button" accessibilityLabel={label}
+              accessibilityHint={detail} disabled={tool !== 'tour' && disabled}
+              onPress={tool === 'tour' ? onTour : () => onTool(tool)}
+              surface={[styles.row, index > 0 && styles.divided]}>
+              <View style={styles.icon}>
+                <Ionicons name={icon} color={colors.accent} size={19} importantForAccessibility="no" />
+              </View>
+              <View style={styles.copy}>
+                <Text style={styles.label}>{label}</Text>
+                <Text style={styles.detail}>{detail}</Text>
+              </View>
+              <Ionicons name="chevron-forward" color={colors.muted} size={16} importantForAccessibility="no" />
+            </PressFeedback>
+          );
+        })}
       </View>
     </ScrollView>
   );

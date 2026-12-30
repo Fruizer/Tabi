@@ -21,6 +21,7 @@ const backupDate = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeS
 export const plannerTitles = {
   pace: 'Next baon date',
   setAsides: 'Reserves and Ipon',
+  ipon: 'Ipon goals',
   pockets: 'Cash and GCash',
   exceptions: 'One-time school changes',
   categories: 'Spending categories',
@@ -132,6 +133,8 @@ function Field({ label, value, onChange, money = false, maxLength }: {
 
 export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored }: Props) {
   const { styles } = useStyles();
+  const iponOnly = tool === 'ipon';
+  const allocations = iponOnly ? today.setAsides.filter(({ kind }) => kind === 'goal') : today.setAsides;
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [message, setMessage] = useState('');
@@ -140,7 +143,9 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
   const [name, setName] = useState('');
   const [money, setMoney] = useState('');
   const [target, setTarget] = useState('');
-  const [setAside, setSetAside] = useState<{ kind: SetAsideKind; id?: number } | null>(null);
+  const [setAside, setSetAside] = useState<{ kind: SetAsideKind; id?: number } | null>(
+    () => iponOnly && allocations.length === 0 ? { kind: 'goal' } : null,
+  );
   const [pocket, setPocket] = useState<Pocket>('cash');
   const tomorrow = shiftDate(date, 1);
   const [exceptionDate, setExceptionDate] = useState(localDateKey(tomorrow));
@@ -279,10 +284,13 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
         </>
       )}
 
-      {tool === 'setAsides' && (
+      {(tool === 'setAsides' || iponOnly) && (
         <>
-          <Text style={styles.secondary}>Use a reserve for a planned cost and an Ipon goal for something you’re saving for. Both reduce what’s free to spend.</Text>
-          {today.setAsides.map((item) => (
+          <Text style={styles.secondary}>{iponOnly
+            ? 'Set aside part of your baon for a goal. Tabi deducts it from what’s free to spend.'
+            : 'Use a reserve for a planned cost and an Ipon goal for something you’re saving for. Both reduce what’s free to spend.'}
+          </Text>
+          {allocations.map((item) => (
             <Action key={item.id} disabled={busy}
               label={`${item.name} · ${amount(item.cents)}${item.targetCents === null ? '' : ` of ${amount(item.targetCents)}`}`}
               onPress={() => editSetAside(item.kind, item.id)} />
@@ -309,7 +317,7 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
             </>
           ) : (
             <View style={styles.row}>
-              <Action label="New reserve" disabled={busy} onPress={() => editSetAside('reserve')} />
+              {!iponOnly && <Action label="New reserve" disabled={busy} onPress={() => editSetAside('reserve')} />}
               <Action label="New Ipon goal" disabled={busy} onPress={() => editSetAside('goal')} />
             </View>
           )}

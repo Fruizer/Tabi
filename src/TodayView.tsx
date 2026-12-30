@@ -1,11 +1,15 @@
 import { themedStyles } from './theme';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 import type { Expense, Today } from './ledger';
 import { amount } from './presentation';
 import { ActivityRow } from './TabiUI';
 import { dateFromKey, daysBetween } from './planning';
 import { PressFeedback } from './motion';
+import { IponCard } from './IponCard';
+import { BalanceCarousel, useTodayCarousel } from './BalanceCarousel';
 
 type Props = {
   date: string;
@@ -29,6 +33,8 @@ type Props = {
   onAddBaon: () => void;
   onPace: () => void;
   onPockets: () => void;
+  onIpon: () => void;
+  onTabSwipe?: (direction: -1 | 1) => void;
   onRecap: () => void;
   campusAction: string | null;
   onCampus: () => void;
@@ -37,7 +43,7 @@ type Props = {
 export function TodayView({
   date, today, balance, freeToSpend, hasSetAsides, loading, saving, onLog, onPreview,
   onBalanceCheck, onBreakdown, onEdit, onSetup, setupStep, onSetupFare, onSkipSetup,
-  onRetry, onNoSpend, onAddBaon, onPace, onPockets, onRecap,
+  onRetry, onNoSpend, onAddBaon, onPace, onPockets, onIpon, onTabSwipe, onRecap,
   campusAction, onCampus,
 }: Props) {
   const { colors, styles } = useStyles();
@@ -46,177 +52,191 @@ export function TodayView({
   const nextBaon = today?.period?.nextBaonOn;
   const days = nextBaon && today ? daysBetween(today.dateKey, nextBaon) : null;
   const gcash = today?.period?.gcashCents ?? 0;
+  const carousel = useTodayCarousel(onTabSwipe);
   const paceLabel = nextBaon && days !== null
     ? days > 0
       ? `${amount(Math.floor(Math.max(0, freeToSpend ?? 0) / days))} a day until ${dateFromKey(nextBaon).toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}`
       : days === 0 ? 'Next baon is due today' : 'Update your next baon date'
     : 'Set your next baon date';
-  return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
-      <View style={styles.brand}>
-        <Image source={require('../assets/tabi-mark.png')} style={styles.brandMark}
-          importantForAccessibility="no" />
-        <View style={styles.brandCopy}>
-          <Text accessibilityRole="header" style={styles.wordmark}>Tabi</Text>
-          <Text style={styles.brandDate}>{date}</Text>
-        </View>
-      </View>
-      <View style={styles.wallet}>
-        <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={styles.walletRing} />
-        {freeToSpend === null ? (
-          <>
-            <Text style={styles.emptyTitle}>{today ? 'Set your allowance' : 'Your allowance'}</Text>
-            <Text style={styles.walletSecondary}>
-              {setupStep === 'allowance' ? 'Start with your baon, then choose which days you need pamasahe.'
-                : today ? 'Enter how much baon you have to start.'
-                : loading ? 'Opening your allowance…' : 'Couldn’t open your allowance.'}
+  const wallet = (
+    <View style={[styles.wallet, freeToSpend !== null && styles.walletSlide]}>
+      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={styles.walletRing} />
+      {freeToSpend === null ? (
+        <>
+          <Text style={styles.emptyTitle}>{today ? 'Set your allowance' : 'Your allowance'}</Text>
+          <Text style={styles.walletSecondary}>
+            {setupStep === 'allowance' ? 'Start with your baon, then choose which days you need pamasahe.'
+              : today ? 'Enter how much baon you have to start.'
+              : loading ? 'Opening your allowance…' : 'Couldn’t open your allowance.'}
+          </Text>
+          {(today || !loading) && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={disabled}
+              onPress={today ? onSetup : onRetry}
+              style={({ pressed }) => [styles.setup, pressed && styles.pressed]}
+            >
+              <Text style={styles.setupLabel}>{today ? 'Set allowance' : 'Try again'}</Text>
+            </Pressable>
+          )}
+          {setupStep === 'allowance' && (
+            <Pressable accessibilityRole="button" disabled={disabled} onPress={onSkipSetup} style={styles.skipOnWallet}>
+              <Text style={styles.walletLinkLabel}>Skip setup</Text>
+            </Pressable>
+          )}
+        </>
+      ) : (
+        <>
+          <Pressable accessibilityRole="button" disabled={disabled} onPress={onBreakdown}
+            accessibilityLabel={`Free to spend, ${amount(Math.max(0, freeToSpend))}. View breakdown`}
+            style={({ pressed }) => pressed && styles.pressed}>
+            <View style={styles.walletHeading}>
+              <Text style={styles.walletLabel}>Free to spend</Text>
+              <View style={styles.walletLink}>
+                <Text style={styles.walletLinkLabel}>Breakdown</Text>
+                <Ionicons name="chevron-forward" color={colors.heroAccent} size={13} importantForAccessibility="no" />
+              </View>
+            </View>
+            <Text accessibilityLiveRegion="polite" adjustsFontSizeToFit numberOfLines={1} style={styles.walletAmount}>
+              {amount(Math.max(0, freeToSpend))}
             </Text>
-            {(today || !loading) && (
-              <Pressable
-                accessibilityRole="button"
-                disabled={disabled}
-                onPress={today ? onSetup : onRetry}
-                style={({ pressed }) => [styles.setup, pressed && styles.pressed]}
-              >
-                <Text style={styles.setupLabel}>{today ? 'Set allowance' : 'Try again'}</Text>
-              </Pressable>
-            )}
-            {setupStep === 'allowance' && (
-              <Pressable accessibilityRole="button" disabled={disabled} onPress={onSkipSetup} style={styles.skipOnWallet}>
-                <Text style={styles.walletLinkLabel}>Skip setup</Text>
-              </Pressable>
-            )}
-          </>
-        ) : (
-          <>
-            <Pressable accessibilityRole="button" disabled={disabled} onPress={onBreakdown}
-              accessibilityLabel={`Free to spend, ${amount(Math.max(0, freeToSpend))}. View breakdown`}
-              style={({ pressed }) => pressed && styles.pressed}>
-              <View style={styles.walletHeading}>
-                <Text style={styles.walletLabel}>Free to spend</Text>
-                <View style={styles.walletLink}>
-                  <Text style={styles.walletLinkLabel}>Breakdown</Text>
-                  <Ionicons name="chevron-forward" color={colors.heroAccent} size={13} importantForAccessibility="no" />
-                </View>
+          </Pressable>
+          {freeToSpend < 0 && (
+            <Text style={styles.shortfall}>
+              {amount(-freeToSpend)} {hasSetAsides ? 'short after set-asides' : 'over your allowance'}
+            </Text>
+          )}
+          <Pressable accessibilityRole="button" accessibilityLabel={`${paceLabel}. Edit next baon date`}
+            disabled={disabled} onPress={onPace}
+            style={({ pressed }) => [styles.pace, pressed && styles.pressed]}>
+            <Ionicons name="calendar-outline" color={colors.heroAccent} size={17} importantForAccessibility="no" />
+            <Text style={styles.paceLabel}>{paceLabel}</Text>
+            <Ionicons name="chevron-forward" color={colors.heroMuted} size={15} importantForAccessibility="no" />
+          </Pressable>
+        </>
+      )}
+    </View>
+  );
+
+  return (
+    <GestureDetector gesture={carousel.swipe}>
+      <View collapsable={false} style={styles.scroll}>
+        <Animated.ScrollView style={styles.scroll} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16} onScroll={carousel.onScroll}>
+          <View style={styles.brand}>
+            <Image source={require('../assets/tabi-mark.png')} style={styles.brandMark}
+              importantForAccessibility="no" />
+            <View style={styles.brandCopy}>
+              <Text accessibilityRole="header" style={styles.wordmark}>Tabi</Text>
+              <Text style={styles.brandDate}>{date}</Text>
+            </View>
+          </View>
+          {today && balance !== null ? (
+            <BalanceCarousel carousel={carousel} balance={wallet} ipon={(
+              <IponCard setAsides={today.setAsides} disabled={disabled} onPress={onIpon} hero />
+            )} />
+          ) : wallet}
+
+          {setupStep === 'fare' && (
+            <View style={styles.setupCard}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Set aside your pamasahe</Text>
+              <Text style={styles.detailMeta}>Pick your usual school days and the total fare for a round trip.</Text>
+              <View style={styles.setupActions}>
+                <PressFeedback accessibilityRole="button" disabled={disabled} onPress={onSetupFare}
+                  surface={styles.fareSetupButton}>
+                  <Text style={styles.setupLabel}>Set school days</Text>
+                </PressFeedback>
+                <PressFeedback accessibilityRole="button" disabled={disabled} onPress={onSkipSetup}
+                  surface={styles.skipButton}>
+                  <Text style={styles.textButton}>Skip setup</Text>
+                </PressFeedback>
               </View>
-              <Text accessibilityLiveRegion="polite" adjustsFontSizeToFit numberOfLines={1} style={styles.walletAmount}>
-                {amount(Math.max(0, freeToSpend))}
-              </Text>
+            </View>
+          )}
+
+          {balance !== null && (
+            <View style={styles.mainActions}>
+              <PressFeedback accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+                onPress={onLog} style={styles.logSlot} surface={styles.logButton}>
+                <Ionicons name="add-outline" color={colors.onPrimary} size={22} importantForAccessibility="no" />
+                <Text style={styles.logLabel}>Log an expense</Text>
+              </PressFeedback>
+              <PressFeedback accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
+                onPress={onAddBaon} style={styles.baonSlot} surface={styles.baonButton}>
+                <Ionicons name="download-outline" color={colors.accent} size={19} importantForAccessibility="no" />
+                <Text style={styles.textButton}>Add baon</Text>
+              </PressFeedback>
+            </View>
+          )}
+
+          {balance !== null && (
+            <View style={styles.tools}>
+              <Pressable accessibilityRole="button" disabled={disabled} onPress={onPreview}
+                style={({ pressed }) => [styles.tool, pressed && styles.pressed]}>
+                <Ionicons name="calculator-outline" color={colors.accent} size={17} importantForAccessibility="no" />
+                <Text style={styles.textButton}>Kaya pa ba?</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={disabled} onPress={onBalanceCheck}
+                style={({ pressed }) => [styles.tool, pressed && styles.pressed]}>
+                <Ionicons name="wallet-outline" color={colors.accent} size={17} importantForAccessibility="no" />
+                <Text style={styles.textButton}>Balance check</Text>
+              </Pressable>
+            </View>
+          )}
+
+          {balance !== null && (campusAction || gcash !== 0) && (
+            <View style={styles.todayDetails}>
+              {campusAction && (
+                <Pressable accessibilityRole="button" disabled={disabled} onPress={onCampus}
+                  style={({ pressed }) => [styles.detailRow, pressed && styles.pressed]}>
+                  <Ionicons name="school-outline" color={colors.accent} size={19} importantForAccessibility="no" />
+                  <Text style={styles.detailLabel}>{campusAction}</Text>
+                  <Ionicons name="chevron-forward" color={colors.muted} size={16} importantForAccessibility="no" />
+                </Pressable>
+              )}
+              {gcash !== 0 && (
+                <Pressable accessibilityRole="button" disabled={disabled} onPress={onPockets}
+                  style={({ pressed }) => [styles.detailRow, campusAction && styles.divided, pressed && styles.pressed]}>
+                  <Ionicons name="wallet-outline" color={colors.accent} size={19} importantForAccessibility="no" />
+                  <View style={styles.detailLabel}>
+                    <Text style={styles.textButton}>Cash and GCash</Text>
+                    <Text style={styles.detailMeta}>{amount(balance - gcash)} cash · {amount(gcash)} GCash</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" color={colors.muted} size={16} importantForAccessibility="no" />
+                </Pressable>
+              )}
+            </View>
+          )}
+
+          {recent.length > 0 && (
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Text accessibilityRole="header" style={styles.sectionTitle}>Recent activity</Text>
+                <Pressable accessibilityRole="button" onPress={onRecap} disabled={disabled}
+                  style={({ pressed }) => [styles.recap, pressed && styles.pressed]}>
+                  <Text style={styles.textButton}>Weekly recap</Text>
+                </Pressable>
+              </View>
+              <View style={styles.activityGroup}>
+                {recent.map((entry, index) => (
+                  <ActivityRow key={`${entry.kind}-${entry.id}`} entry={entry}
+                    divided={index > 0} onEdit={disabled ? undefined : onEdit} />
+                ))}
+              </View>
+            </View>
+          )}
+          {today?.period && !today.spentToday && (
+            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: today.noSpend, disabled }}
+              disabled={disabled} onPress={() => onNoSpend(!today.noSpend)}
+              style={({ pressed }) => [styles.noSpend, pressed && styles.pressed]}>
+              <Ionicons name={today.noSpend ? 'checkmark-circle' : 'ellipse-outline'} color={colors.accent} size={19}
+                importantForAccessibility="no" />
+              <Text style={styles.textButton}>{today.noSpend ? 'No spend checked in' : 'No spend today'}</Text>
             </Pressable>
-            {freeToSpend < 0 && (
-              <Text style={styles.shortfall}>
-                {amount(-freeToSpend)} {hasSetAsides ? 'short after set-asides' : 'over your allowance'}
-              </Text>
-            )}
-            <Pressable accessibilityRole="button" accessibilityLabel={`${paceLabel}. Edit next baon date`}
-              disabled={disabled} onPress={onPace}
-              style={({ pressed }) => [styles.pace, pressed && styles.pressed]}>
-              <Ionicons name="calendar-outline" color={colors.heroAccent} size={17} importantForAccessibility="no" />
-              <Text style={styles.paceLabel}>{paceLabel}</Text>
-              <Ionicons name="chevron-forward" color={colors.heroMuted} size={15} importantForAccessibility="no" />
-            </Pressable>
-          </>
-        )}
+          )}
+        </Animated.ScrollView>
       </View>
-
-      {setupStep === 'fare' && (
-        <View style={styles.setupCard}>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>Set aside your pamasahe</Text>
-          <Text style={styles.detailMeta}>Pick your usual school days and the total fare for a round trip.</Text>
-          <View style={styles.setupActions}>
-            <PressFeedback accessibilityRole="button" disabled={disabled} onPress={onSetupFare}
-              surface={styles.fareSetupButton}>
-              <Text style={styles.setupLabel}>Set school days</Text>
-            </PressFeedback>
-            <PressFeedback accessibilityRole="button" disabled={disabled} onPress={onSkipSetup}
-              surface={styles.skipButton}>
-              <Text style={styles.textButton}>Skip setup</Text>
-            </PressFeedback>
-          </View>
-        </View>
-      )}
-
-      {balance !== null && (
-        <View style={styles.mainActions}>
-          <PressFeedback accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
-            onPress={onLog} style={styles.logSlot} surface={styles.logButton}>
-            <Ionicons name="add-outline" color={colors.onPrimary} size={22} importantForAccessibility="no" />
-            <Text style={styles.logLabel}>Log an expense</Text>
-          </PressFeedback>
-          <PressFeedback accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled}
-            onPress={onAddBaon} style={styles.baonSlot} surface={styles.baonButton}>
-            <Ionicons name="download-outline" color={colors.accent} size={19} importantForAccessibility="no" />
-            <Text style={styles.textButton}>Add baon</Text>
-          </PressFeedback>
-        </View>
-      )}
-
-      {balance !== null && (
-        <View style={styles.tools}>
-          <Pressable accessibilityRole="button" disabled={disabled} onPress={onPreview}
-            style={({ pressed }) => [styles.tool, pressed && styles.pressed]}>
-            <Ionicons name="calculator-outline" color={colors.accent} size={17} importantForAccessibility="no" />
-            <Text style={styles.textButton}>Kaya pa ba?</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={disabled} onPress={onBalanceCheck}
-            style={({ pressed }) => [styles.tool, pressed && styles.pressed]}>
-            <Ionicons name="wallet-outline" color={colors.accent} size={17} importantForAccessibility="no" />
-            <Text style={styles.textButton}>Balance check</Text>
-          </Pressable>
-        </View>
-      )}
-
-      {balance !== null && (campusAction || gcash !== 0) && (
-        <View style={styles.todayDetails}>
-          {campusAction && (
-            <Pressable accessibilityRole="button" disabled={disabled} onPress={onCampus}
-              style={({ pressed }) => [styles.detailRow, pressed && styles.pressed]}>
-              <Ionicons name="school-outline" color={colors.accent} size={19} importantForAccessibility="no" />
-              <Text style={styles.detailLabel}>{campusAction}</Text>
-              <Ionicons name="chevron-forward" color={colors.muted} size={16} importantForAccessibility="no" />
-            </Pressable>
-          )}
-          {gcash !== 0 && (
-            <Pressable accessibilityRole="button" disabled={disabled} onPress={onPockets}
-              style={({ pressed }) => [styles.detailRow, campusAction && styles.divided, pressed && styles.pressed]}>
-              <Ionicons name="wallet-outline" color={colors.accent} size={19} importantForAccessibility="no" />
-              <View style={styles.detailLabel}>
-                <Text style={styles.textButton}>Cash and GCash</Text>
-                <Text style={styles.detailMeta}>{amount(balance - gcash)} cash · {amount(gcash)} GCash</Text>
-              </View>
-              <Ionicons name="chevron-forward" color={colors.muted} size={16} importantForAccessibility="no" />
-            </Pressable>
-          )}
-        </View>
-      )}
-
-      {recent.length > 0 && (
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text accessibilityRole="header" style={styles.sectionTitle}>Recent activity</Text>
-            <Pressable accessibilityRole="button" onPress={onRecap} disabled={disabled}
-              style={({ pressed }) => [styles.recap, pressed && styles.pressed]}>
-              <Text style={styles.textButton}>Weekly recap</Text>
-            </Pressable>
-          </View>
-          <View style={styles.activityGroup}>
-            {recent.map((entry, index) => (
-              <ActivityRow key={`${entry.kind}-${entry.id}`} entry={entry}
-                divided={index > 0} onEdit={disabled ? undefined : onEdit} />
-            ))}
-          </View>
-        </View>
-      )}
-      {today?.period && !today.spentToday && (
-        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: today.noSpend, disabled }}
-          disabled={disabled} onPress={() => onNoSpend(!today.noSpend)}
-          style={({ pressed }) => [styles.noSpend, pressed && styles.pressed]}>
-          <Ionicons name={today.noSpend ? 'checkmark-circle' : 'ellipse-outline'} color={colors.accent} size={19}
-            importantForAccessibility="no" />
-          <Text style={styles.textButton}>{today.noSpend ? 'No spend checked in' : 'No spend today'}</Text>
-        </Pressable>
-      )}
-    </ScrollView>
+    </GestureDetector>
   );
 }
 
@@ -229,6 +249,7 @@ const useStyles = themedStyles((colors) => ({
   wordmark: { color: colors.text, fontSize: 29, fontWeight: '800', letterSpacing: -0.9 },
   brandDate: { color: colors.muted, fontSize: 14, lineHeight: 19 },
   wallet: { padding: 21, borderRadius: 24, backgroundColor: colors.hero, gap: 6, overflow: 'hidden' },
+  walletSlide: { flexGrow: 1, justifyContent: 'space-between' },
   walletRing: { position: 'absolute', right: -25, top: -55, width: 148, height: 148, borderRadius: 74,
     borderWidth: 18, borderColor: colors.heroDecoration },
   walletHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },

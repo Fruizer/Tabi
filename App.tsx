@@ -26,6 +26,7 @@ import { useSetupProgress } from './src/setupProgress';
 import { PocketPicker, TabBar, tabOrder, type Tab } from './src/TabiUI';
 import { SwipeArea } from './src/SwipeArea';
 import { TodayView } from './src/TodayView';
+import { TabiTour } from './src/TabiTour';
 import { fareReserve, localDateKey, previewPurchase, schoolDayIndex, schoolDays,
   type CampusOverride, type FareSchedule } from './src/schoolWeek';
 import { amount, parseAmount } from './src/presentation';
@@ -433,6 +434,11 @@ function Tabi() {
   }
 
   const tabPosition = tabOrder.indexOf(tab);
+  // Today routes horizontal swipes by their starting point when the carousel is visible.
+  const todayHandlesSwipes = tab === 'today' && balance !== null;
+  // Keep the native pager out of the Today-to-Plan touch handoff while the slide settles.
+  const planHandlesSwipes = tab === 'plan';
+  const useTabSwipe = reducedMotion && !todayHandlesSwipes && !planHandlesSwipes;
 
   function selectTab(next: Tab) {
     if (next === tab) {
@@ -445,7 +451,7 @@ function Tabi() {
 
   const swipeTab = useCallback((direction: -1 | 1) => {
     const next = tabOrder[tabPosition + (I18nManager.isRTL ? -direction : direction)];
-    if (next) goToTab(next);
+    if (next) goToTab(next, true);
   }, [goToTab, tabPosition]);
 
   const formActions = (
@@ -485,15 +491,15 @@ function Tabi() {
     <SafeAreaView style={styles.screen}>
       <View style={styles.content}>
         <SwipeArea
-          previous={reducedMotion && (I18nManager.isRTL ? tabPosition < tabOrder.length - 1 : tabPosition > 0)}
-          next={reducedMotion && (I18nManager.isRTL ? tabPosition > 0 : tabPosition < tabOrder.length - 1)}
+          previous={useTabSwipe && (I18nManager.isRTL ? tabPosition < tabOrder.length - 1 : tabPosition > 0)}
+          next={useTabSwipe && (I18nManager.isRTL ? tabPosition > 0 : tabPosition < tabOrder.length - 1)}
           onSwipe={swipeTab}
         >
           <AnimatedPager
             ref={pager}
             initialPage={0}
             offscreenPageLimit={tabOrder.length - 1}
-            scrollEnabled={!reducedMotion}
+            scrollEnabled={!reducedMotion && !todayHandlesSwipes && !planHandlesSwipes}
             overdrag={false}
             style={styles.content}
             onPageScroll={trackPage}
@@ -539,21 +545,25 @@ function Tabi() {
                 onAddBaon={() => showAmountForm('topUp')}
                 onPace={() => setPlannerTool('pace')}
                 onPockets={() => setPlannerTool('pockets')}
+                onIpon={() => setPlannerTool('ipon')}
+                onTabSwipe={todayHandlesSwipes ? swipeTab : undefined}
                 onRecap={() => setRecapOpen(true)}
                 campusAction={campusAction}
                 onCampus={() => showAmountForm('noCampus')}
               />
             </View>
             <View key="plan" collapsable={false} {...pageAccessibility(tab === 'plan')}>
-              <PlanView
-                today={today}
-                balance={balance}
-                reservedToday={reservedToday}
-                date={date}
-                disabled={today === null || loading || saving}
-                onAction={showAmountForm}
-                onTool={setPlannerTool}
-              />
+              <SwipeArea onSwipe={swipeTab}>
+                <PlanView
+                  today={today}
+                  balance={balance}
+                  reservedToday={reservedToday}
+                  date={date}
+                  disabled={today === null || loading || saving}
+                  onAction={showAmountForm}
+                  onTool={setPlannerTool}
+                />
+              </SwipeArea>
             </View>
             <View key="history" collapsable={false} {...pageAccessibility(tab === 'history')}>
               <AllowanceHistory
@@ -566,7 +576,7 @@ function Tabi() {
               />
             </View>
             <View key="settings" collapsable={false} {...pageAccessibility(tab === 'settings')}>
-              <SettingsView onTool={setPlannerTool} disabled={today === null || loading || saving} />
+              <SettingsView onTool={setPlannerTool} onTour={setup.openTour} disabled={today === null || loading || saving} />
             </View>
           </AnimatedPager>
         </SwipeArea>
@@ -894,6 +904,7 @@ function Tabi() {
           otherReserved={otherReserved} setAsides={today.setAsides} gcash={period.gcashCents}
           onClose={() => setBreakdownOpen(false)} />
       )}
+      {setup.tourOpen && <TabiTour replaying={tab === 'settings'} onClose={setup.closeTour} />}
     </SafeAreaView>
   );
 }
