@@ -22,7 +22,9 @@ const tables = {
 
 type Table = keyof typeof tables;
 type Value = string | number | null;
-type Backup = { format: 'tabi'; version: 1; createdAt?: number; data: Record<Table, Value[][]> };
+type Backup = {
+  format: 'tabi'; version: 1; createdAt?: number; featuredIponId?: number; data: Record<Table, Value[][]>;
+};
 
 const names = Object.keys(tables) as Table[];
 const textColumns = new Set(['kind', 'date_key', 'paid_on', 'next_baon_on', 'onsite_days',
@@ -72,7 +74,11 @@ export function parseBackup(contents: string): Backup {
       }
     }
     const createdAt = 'createdAt' in file ? backupDate(file.createdAt) : undefined;
-    return { format: 'tabi', version: 1, createdAt, data: data as Backup['data'] };
+    const records = data as Backup['data'];
+    const featuredIponId = 'featuredIponId' in file ? file.featuredIponId : undefined;
+    if (featuredIponId !== undefined && (typeof featuredIponId !== 'number' || !Number.isSafeInteger(featuredIponId)
+      || !records.set_asides.some(([id, , kind]) => featuredIponId === id && kind === 'goal'))) throw new Error();
+    return { format: 'tabi', version: 1, createdAt, featuredIponId, data: records };
   } catch {
     throw new Error('Choose a valid Tabi backup file.');
   }
@@ -81,12 +87,14 @@ export function parseBackup(contents: string): Backup {
 export async function exportBackup(toFolder: boolean) {
   const db = await getDatabase();
   const data = {} as Backup['data'];
+  let featuredIponId: number | undefined;
   await db.withExclusiveTransactionAsync(async (tx) => {
     for (const table of names) {
       const columns = tables[table];
       const rows = await tx.getAllAsync<Record<string, Value>>(`SELECT ${columns.join(', ')} FROM ${table}`);
       data[table] = rows.map((row) => columns.map((column) => row[column]));
     }
+    featuredIponId = (await tx.getFirstAsync<{ id: number }>('SELECT goal_id AS id FROM featured_ipon'))?.id;
   });
   const createdAt = Date.now();
   const name = `tabi-backup-${createdAt}.json`;
@@ -94,7 +102,7 @@ export async function exportBackup(toFolder: boolean) {
   const file = toFolder
     ? (await Directory.pickDirectoryAsync()).createFile(name, 'application/json')
     : new File(Paths.cache, name);
-  file.write(JSON.stringify({ format: 'tabi', version: 1, createdAt, data } satisfies Backup));
+  file.write(JSON.stringify({ format: 'tabi', version: 1, createdAt, featuredIponId, data } satisfies Backup));
   if (!toFolder) await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Save Tabi backup' });
 }
 
@@ -113,6 +121,7 @@ export async function restoreBackup(backup: Backup) {
   const db = await getDatabase();
   try {
     await db.withExclusiveTransactionAsync(async (tx) => {
+      await tx.runAsync('DELETE FROM featured_ipon');
       for (const table of [...names].reverse()) await tx.runAsync(`DELETE FROM ${table}`);
       await tx.runAsync('DELETE FROM fare_plans');
       for (const table of names) {
@@ -124,6 +133,9 @@ export async function restoreBackup(backup: Backup) {
         } finally {
           await statement.finalizeAsync();
         }
+      }
+      if (backup.featuredIponId !== undefined) {
+        await tx.runAsync('INSERT INTO featured_ipon (id, goal_id) VALUES (1, ?)', backup.featuredIponId);
       }
       const invalidLink = await tx.getFirstAsync('PRAGMA foreign_key_check');
       const refs = await tx.getAllAsync<{ kind: string }>('SELECT kind FROM lunches UNION SELECT kind FROM quick_add_presets');

@@ -41,6 +41,7 @@ export type Today = {
   frequentExpenseKinds: ExpenseKind[];
   categories: Category[];
   setAsides: SetAside[];
+  featuredIponId: number | null;
   schoolExceptions: SchoolException[];
   noSpend: boolean;
   spentToday: boolean;
@@ -191,6 +192,15 @@ async function migrateLedger(db: SQLiteDatabase) {
         PRAGMA user_version = 5;
       `);
     }
+    if (version < 6) {
+      await tx.execAsync(`
+        CREATE TABLE featured_ipon (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          goal_id INTEGER NOT NULL REFERENCES set_asides (id)
+        );
+        PRAGMA user_version = 6;
+      `);
+    }
   });
 }
 
@@ -276,6 +286,7 @@ export async function readToday(dateKey: string): Promise<Today> {
   const setAsides = await db.getAllAsync<SetAside>(`
     SELECT id, name, kind, cents, target_cents AS targetCents FROM set_asides ORDER BY id
   `);
+  const featured = await db.getFirstAsync<{ goalId: number }>('SELECT goal_id AS goalId FROM featured_ipon');
   const custom = await db.getAllAsync<Category>(`
     SELECT 'custom:' || id AS kind, name FROM custom_categories ORDER BY id
   `);
@@ -295,7 +306,8 @@ export async function readToday(dateKey: string): Promise<Today> {
   return { period, farePaidToday: fare?.paid ?? 0, dateKey, recent, fareSchedule, quickAdd,
     frequentExpenseKinds: recentKinds.map(({ kind }) => kind),
     campusOverride: override?.mode === 'extra' ? null : override?.mode ?? null,
-    categories: [...builtInCategories, ...custom], setAsides, schoolExceptions, noSpend: Boolean(checkIn), spentToday };
+    categories: [...builtInCategories, ...custom], setAsides, featuredIponId: featured?.goalId ?? null,
+    schoolExceptions, noSpend: Boolean(checkIn), spentToday };
 }
 
 function readActivity(db: SQLiteDatabase, periodId: number, limit: number) {
@@ -557,7 +569,24 @@ export async function saveSetAside(item: Omit<SetAside, 'id'>, id?: number) {
 
 export async function releaseSetAside(id: number) {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM set_asides WHERE id = ?', id);
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    await tx.runAsync('DELETE FROM featured_ipon WHERE goal_id = ?', id);
+    await tx.runAsync('DELETE FROM set_asides WHERE id = ?', id);
+  });
+}
+
+export async function setFeaturedIpon(goalId: number | null) {
+  const db = await getDatabase();
+  if (goalId === null) {
+    await db.runAsync('DELETE FROM featured_ipon WHERE id = 1');
+    return;
+  }
+  const result = await db.runAsync(`
+    INSERT INTO featured_ipon (id, goal_id)
+      SELECT 1, id FROM set_asides WHERE id = ? AND kind = 'goal'
+      ON CONFLICT (id) DO UPDATE SET goal_id = excluded.goal_id
+  `, goalId);
+  if (!result.changes) throw new Error('This Ipon goal is no longer available.');
 }
 
 export async function addCustomCategory(name: string) {

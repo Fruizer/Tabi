@@ -1,12 +1,13 @@
 import { Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { PressFeedback } from './motion';
-import type { SetAside } from './planning';
+import { displayedIponGoal, iponProgress, type SetAside } from './planning';
 import { amount } from './presentation';
 import { themedStyles } from './theme';
 
-export function IponCard({ setAsides, disabled, onPress, hero = false }: {
+export function IponCard({ setAsides, featuredIponId = null, disabled, onPress, hero = false }: {
   setAsides: SetAside[];
+  featuredIponId?: number | null;
   disabled: boolean;
   onPress: () => void;
   hero?: boolean;
@@ -14,23 +15,15 @@ export function IponCard({ setAsides, disabled, onPress, hero = false }: {
   const { colors, styles } = useStyles();
   const goals = setAsides.filter(({ kind }) => kind === 'goal');
   const saved = goals.reduce((total, goal) => total + goal.cents, 0);
-  const goal = goals.find(({ cents, targetCents }) => targetCents !== null && cents < targetCents) ?? goals[0];
-  const goalLabel = goal && goals.length > 1 ? `${goal.name} · ${amount(goal.cents)} saved` : goal?.name;
-  const target = goal?.targetCents ?? 0;
-  const remaining = goal ? Math.max(0, target - goal.cents) : 0;
-  const progress = goal && target > 0 ? Math.min(1, goal.cents / target) : 0;
-  const goalStatus = target > 0
-    ? remaining === 0 ? 'Goal reached' : `${amount(remaining)} to go for ${amount(target)}`
-    : goal ? '' : 'Set an Ipon goal';
+  const goal = displayedIponGoal(goals, featuredIponId);
+  const { target, remaining, progress } = goal ? iponProgress(goal) : { target: 0, remaining: 0, progress: 0 };
+  const goalAmount = goal && target > 0 ? `${amount(goal.cents)} of ${amount(target)}` : '';
+  const goalStatus = target > 0 ? remaining === 0 ? 'Goal reached' : `${amount(remaining)} to go` : '';
   const subtitle = goal
     ? target > 0 ? `${goal.name} · ${remaining === 0 ? 'Goal reached' : `${Math.floor(progress * 100)}%`}` : goal.name
     : 'Set an Ipon goal';
-  const track = target > 0 && (
-    <View style={styles.track}>
-      <View style={[styles.fill, { width: `${progress * 100}%` }]} />
-    </View>
-  );
-  const accessibilityLabel = ['Ipon', `${amount(saved)} saved`, goalLabel, goalStatus].filter(Boolean).join('. ');
+  const track = target > 0 && <IponProgressBar progress={progress} />;
+  const accessibilityLabel = ['Ipon', `${amount(saved)} saved`, goal?.name, goalAmount, goalStatus].filter(Boolean).join('. ');
   const accessibilityHint = goal ? 'Opens Ipon goals' : 'Opens a form for your first goal';
 
   if (hero) {
@@ -51,7 +44,10 @@ export function IponCard({ setAsides, disabled, onPress, hero = false }: {
         </View>
         {goal && (
           <View style={styles.heroGoal}>
-            <Text style={styles.heroGoalName} numberOfLines={1}>{goalLabel}</Text>
+            <View style={styles.heroGoalRow}>
+              <Text style={styles.heroGoalName} numberOfLines={1}>{goal.name}</Text>
+              {goalAmount !== '' && <Text style={styles.heroGoalAmount}>{goalAmount}</Text>}
+            </View>
             {track}
             {goalStatus !== '' && <Text style={styles.subtitle}>{goalStatus}</Text>}
           </View>
@@ -82,6 +78,15 @@ export function IponCard({ setAsides, disabled, onPress, hero = false }: {
   );
 }
 
+export function IponProgressBar({ progress }: { progress: number }) {
+  const { styles } = useStyles();
+  return (
+    <View importantForAccessibility="no-hide-descendants" style={styles.track}>
+      <View style={[styles.fill, { width: `${progress * 100}%` }]} />
+    </View>
+  );
+}
+
 const useStyles = themedStyles((colors) => ({
   heroSlot: { flexGrow: 1 },
   hero: { flexGrow: 1, padding: 21, gap: 6, borderRadius: 24, backgroundColor: colors.tint,
@@ -95,7 +100,9 @@ const useStyles = themedStyles((colors) => ({
     fontVariant: ['tabular-nums'], flexShrink: 1 },
   heroSaved: { color: colors.muted, fontSize: 14, fontWeight: '600' },
   heroGoal: { gap: 4 },
-  heroGoalName: { color: colors.accent, fontWeight: '700', fontSize: 13 },
+  heroGoalRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
+  heroGoalName: { color: colors.accent, fontWeight: '700', fontSize: 13, flexShrink: 1 },
+  heroGoalAmount: { color: colors.accent, fontWeight: '600', fontSize: 13, flexShrink: 1, fontVariant: ['tabular-nums'] },
   card: { paddingHorizontal: 12, paddingVertical: 10, gap: 7, minHeight: 60, borderRadius: 15,
     backgroundColor: colors.tint, justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -108,6 +115,6 @@ const useStyles = themedStyles((colors) => ({
   amount: { fontSize: 21, fontWeight: '800', letterSpacing: -0.4,
     fontVariant: ['tabular-nums'], color: colors.text },
   saved: { fontSize: 11, color: colors.muted },
-  track: { height: 4, borderRadius: 2, backgroundColor: colors.surface, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: 2, backgroundColor: colors.accent },
+  track: { height: 5, borderRadius: 3, backgroundColor: colors.surface, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 3, backgroundColor: colors.accent },
 }));

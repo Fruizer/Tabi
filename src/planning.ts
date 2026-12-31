@@ -10,6 +10,21 @@ export type SetAside = {
   targetCents: number | null;
 };
 
+export function iponProgress(goal: SetAside) {
+  const target = goal.targetCents ?? 0;
+  return {
+    target,
+    remaining: Math.max(0, target - goal.cents),
+    progress: target > 0 ? Math.min(1, goal.cents / target) : 0,
+  };
+}
+
+export function displayedIponGoal(goals: readonly SetAside[], featuredId: number | null) {
+  return goals.find(({ id }) => id === featuredId)
+    ?? goals.find(({ cents, targetCents }) => targetCents !== null && cents < targetCents)
+    ?? goals[0];
+}
+
 export type SchoolException = {
   dateKey: string;
   mode: 'keep' | 'release' | 'extra';

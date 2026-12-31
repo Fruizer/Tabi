@@ -4,7 +4,7 @@ import {
   Keyboard, Modal, Platform, Pressable, Text, View,
 } from 'react-native';
 import type { Today } from './ledger';
-import { addCustomCategory, allowanceBalance, releaseSetAside, saveSetAside,
+import { addCustomCategory, allowanceBalance, releaseSetAside, saveSetAside, setFeaturedIpon,
   setNextBaon, setSchoolException, transferPocket } from './ledger';
 import { chooseBackup, exportBackup, restoreBackup } from './backup';
 import { dateFromKey, pocketLabels, shiftDate, type Pocket, type SchoolException, type SetAsideKind } from './planning';
@@ -14,6 +14,7 @@ import { feedback, PressFeedback } from './motion';
 import { TabiCalendar } from './TabiCalendar';
 import { DialogBody } from './DialogBody';
 import { ConfirmPanel } from './ConfirmPanel';
+import { IponGoals } from './IponGoals';
 
 const friendlyDate = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', year: 'numeric' });
 const backupDate = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' });
@@ -82,8 +83,8 @@ export function Action({ label, onPress, primary = false, disabled = false }: {
   );
 }
 
-export function ToolDialog({ title, onClose, children }: {
-  title?: string; onClose: () => void; children: ReactNode;
+export function ToolDialog({ title, onClose, children, footer }: {
+  title?: string; onClose: () => void; children: ReactNode; footer?: ReactNode;
 }) {
   const { styles } = useStyles();
   const [calendar, setCalendar] = useState<CalendarRequest | null>(null);
@@ -92,7 +93,7 @@ export function ToolDialog({ title, onClose, children }: {
   }
   return (
     <Modal transparent onRequestClose={calendar ? cancelDate : onClose}>
-      <DialogBody layout={styles.layout} card={styles.dialog}>
+      <DialogBody layout={styles.layout} card={styles.dialog} footer={calendar ? undefined : footer}>
         {calendar ? (
           <TabiCalendar {...calendar} onCancel={cancelDate}
             onConfirm={(picked) => {
@@ -134,7 +135,7 @@ function Field({ label, value, onChange, money = false, maxLength }: {
 export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored }: Props) {
   const { styles } = useStyles();
   const iponOnly = tool === 'ipon';
-  const allocations = iponOnly ? today.setAsides.filter(({ kind }) => kind === 'goal') : today.setAsides;
+  const goals = today.setAsides.filter(({ kind }) => kind === 'goal');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [message, setMessage] = useState('');
@@ -144,7 +145,7 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
   const [money, setMoney] = useState('');
   const [target, setTarget] = useState('');
   const [setAside, setSetAside] = useState<{ kind: SetAsideKind; id?: number } | null>(
-    () => iponOnly && allocations.length === 0 ? { kind: 'goal' } : null,
+    () => iponOnly && goals.length === 0 ? { kind: 'goal' } : null,
   );
   const [pocket, setPocket] = useState<Pocket>('cash');
   const tomorrow = shiftDate(date, 1);
@@ -245,8 +246,15 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
   const period = today.period;
   const gcash = period?.gcashCents ?? 0;
   const cash = period ? allowanceBalance(period) - gcash : 0;
+  const managesSetAsides = tool === 'setAsides' || iponOnly;
+  const setAsideActions = managesSetAsides && !setAside ? (
+    <View style={styles.row}>
+      {!iponOnly && <Action label="New reserve" disabled={busy} onPress={() => editSetAside('reserve')} />}
+      <Action label="New Ipon goal" primary disabled={busy} onPress={() => editSetAside('goal')} />
+    </View>
+  ) : undefined;
   return (
-    <ToolDialog title={plannerTitles[tool]} onClose={close}>
+    <ToolDialog title={plannerTitles[tool]} onClose={close} footer={setAsideActions}>
       {tool === 'pace' && (
         <>
           <Text style={styles.secondary}>Pick the day you expect more baon. Today will show a suggested amount to spend per day until then.</Text>
@@ -284,20 +292,11 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
         </>
       )}
 
-      {(tool === 'setAsides' || iponOnly) && (
+      {managesSetAsides && (
         <>
-          <Text style={styles.secondary}>{iponOnly
-            ? 'Set aside part of your baon for a goal. Tabi deducts it from what’s free to spend.'
-            : 'Use a reserve for a planned cost and an Ipon goal for something you’re saving for. Both reduce what’s free to spend.'}
-          </Text>
-          {allocations.map((item) => (
-            <Action key={item.id} disabled={busy}
-              label={`${item.name} · ${amount(item.cents)}${item.targetCents === null ? '' : ` of ${amount(item.targetCents)}`}`}
-              onPress={() => editSetAside(item.kind, item.id)} />
-          ))}
           {setAside ? (
             <>
-              <Text style={styles.metric}>{setAside.kind === 'goal' ? 'Ipon goal' : 'Reserve'}</Text>
+              <Text style={styles.metric}>{setAside.id === undefined ? 'New' : 'Edit'} {setAside.kind === 'goal' ? 'Ipon goal' : 'reserve'}</Text>
               <Field label="Name" value={name} onChange={setName} />
               <Field label={setAside.kind === 'goal' ? 'Saved so far' : 'Amount to reserve'}
                 value={money} onChange={setMoney} money />
@@ -316,10 +315,15 @@ export function PlannerTools({ tool, today, date, onClose, onChanged, onRestored
               <Action label="Cancel edit" disabled={busy} onPress={() => setSetAside(null)} />
             </>
           ) : (
-            <View style={styles.row}>
-              {!iponOnly && <Action label="New reserve" disabled={busy} onPress={() => editSetAside('reserve')} />}
-              <Action label="New Ipon goal" disabled={busy} onPress={() => editSetAside('goal')} />
-            </View>
+            <>
+              {!iponOnly && today.setAsides.filter(({ kind }) => kind === 'reserve').map((item) => (
+                <Action key={item.id} disabled={busy} label={`${item.name} · ${amount(item.cents)}`}
+                  onPress={() => editSetAside('reserve', item.id)} />
+              ))}
+              <IponGoals goals={goals} featuredId={today.featuredIponId} disabled={busy}
+                onEdit={(id) => editSetAside('goal', id)}
+                onFeature={(id) => void run(() => setFeaturedIpon(id), id === null ? 'Today will pick a goal automatically.' : 'Goal shown on Today.')} />
+            </>
           )}
         </>
       )}

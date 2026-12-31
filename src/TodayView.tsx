@@ -120,8 +120,10 @@ export function TodayView({
     <Animated.ScrollView style={styles.scroll} contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}
       scrollEventThrottle={16} onScroll={carousel.onScroll}>
       <View style={styles.brand}>
-        <Image source={require('../assets/tabi-mark.png')} style={styles.brandMark}
-          importantForAccessibility="no" />
+        <View style={styles.brandMark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Image source={require('../assets/tabi-adaptive-foreground.png')} style={styles.brandGlyph} />
+          <View style={styles.brandCutout} />
+        </View>
         <View style={styles.brandCopy}>
           <Text accessibilityRole="header" style={styles.wordmark}>Tabi</Text>
           <Text style={styles.brandDate}>{date}</Text>
@@ -129,7 +131,7 @@ export function TodayView({
       </View>
       {today && balance !== null ? (
         <BalanceCarousel carousel={carousel} balance={wallet} ipon={(
-          <IponCard setAsides={today.setAsides} disabled={disabled} onPress={onIpon} hero />
+          <IponCard setAsides={today.setAsides} featuredIponId={today.featuredIponId} disabled={disabled} onPress={onIpon} hero />
         )} />
       ) : wallet}
 
@@ -238,7 +240,10 @@ const useStyles = themedStyles((colors) => ({
   scroll: { flex: 1 },
   page: { width: '100%', maxWidth: 540, alignSelf: 'center', paddingHorizontal: 22, paddingTop: 21, paddingBottom: 26, gap: 20 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 11 },
-  brandMark: { width: 46, height: 46 },
+  brandMark: { width: 46, height: 46, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.hero },
+  brandGlyph: { width: '100%', height: '100%', tintColor: colors.heroAccent },
+  brandCutout: { position: 'absolute', left: '41.65%', top: '56.2%', width: '16.7%', height: '4.3%',
+    borderRadius: 4, backgroundColor: colors.hero },
   brandCopy: { flex: 1, gap: 2 },
   wordmark: { color: colors.text, fontSize: 29, fontWeight: '800', letterSpacing: -0.9 },
   brandDate: { color: colors.muted, fontSize: 14, lineHeight: 19 },
