@@ -1,7 +1,7 @@
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 import { builtInCategories, type Category, type ExpenseKind } from './categories';
 import { dateFromKey, pocketLabels, shiftDate, type Pocket, type SchoolException, type SetAside } from './planning';
-import { localDateKey, plannedFare, schoolDayIndex, type CampusOverride, type FareSchedule } from './schoolWeek';
+import { fareReserve, localDateKey, plannedFare, schoolDayIndex, type CampusOverride, type FareSchedule } from './schoolWeek';
 
 type Entry = {
   id: number;
@@ -261,14 +261,12 @@ export function getDatabase() {
   return database;
 }
 
-export async function readToday(dateKey: string): Promise<Today> {
-  const db = await getDatabase();
+async function readFunds(db: SQLiteDatabase, dateKey: string) {
   const period = await db.getFirstAsync<AllowancePeriod>(`${periodTotals} WHERE p.closed_at IS NULL`);
   // Fare paid earlier today still counts toward today's travel, even after a reset.
   const fare = await db.getFirstAsync<{ paid: number }>(`
     SELECT COALESCE(SUM(cents), 0) AS paid FROM fare_payments WHERE paid_on = ?
   `, dateKey);
-  const recent = period ? await readActivity(db, period.id, 5) : [];
   const schedule = await db.getFirstAsync<{ fareCents: number; onsiteDays: string; dayFares: string }>(`
     SELECT fare_cents AS fareCents, onsite_days AS onsiteDays, day_fares AS dayFares
     FROM fare_schedule WHERE id = 1
@@ -282,10 +280,17 @@ export async function readToday(dateKey: string): Promise<Today> {
     SELECT date_key AS dateKey, mode, fare_cents AS fareCents, reason
     FROM school_exceptions WHERE date_key >= ? ORDER BY date_key
   `, dateKey);
-  const override = schoolExceptions.find((entry) => entry.dateKey === dateKey);
   const setAsides = await db.getAllAsync<SetAside>(`
     SELECT id, name, kind, cents, target_cents AS targetCents FROM set_asides ORDER BY id
   `);
+  return { period, farePaidToday: fare?.paid ?? 0, fareSchedule, schoolExceptions, setAsides };
+}
+
+export async function readToday(dateKey: string): Promise<Today> {
+  const db = await getDatabase();
+  const funds = await readFunds(db, dateKey);
+  const recent = funds.period ? await readActivity(db, funds.period.id, 5) : [];
+  const override = funds.schoolExceptions.find((entry) => entry.dateKey === dateKey);
   const featured = await db.getFirstAsync<{ goalId: number }>('SELECT goal_id AS goalId FROM featured_ipon');
   const custom = await db.getAllAsync<Category>(`
     SELECT 'custom:' || id AS kind, name FROM custom_categories ORDER BY id
@@ -303,19 +308,23 @@ export async function readToday(dateKey: string): Promise<Today> {
     )
     GROUP BY kind ORDER BY COUNT(*) DESC, MAX(logged_at) DESC, kind
   `, { $start: shiftDate(date, -29).setHours(0, 0, 0, 0), $end: shiftDate(date, 1).setHours(0, 0, 0, 0) });
-  return { period, farePaidToday: fare?.paid ?? 0, dateKey, recent, fareSchedule, quickAdd,
+  return { ...funds, dateKey, recent, quickAdd,
     frequentExpenseKinds: recentKinds.map(({ kind }) => kind),
     campusOverride: override?.mode === 'extra' ? null : override?.mode ?? null,
-    categories: [...builtInCategories, ...custom], setAsides, featuredIponId: featured?.goalId ?? null,
-    schoolExceptions, noSpend: Boolean(checkIn), spentToday };
+    categories: [...builtInCategories, ...custom], featuredIponId: featured?.goalId ?? null,
+    noSpend: Boolean(checkIn), spentToday };
 }
+
+const expenseActivity = `
+  SELECT l.id, l.kind, l.cents, l.logged_at AS loggedAt, l.pocket, c.name AS categoryName, l.period_id AS periodId
+  FROM lunches l LEFT JOIN custom_categories c ON l.kind = 'custom:' || c.id
+  UNION ALL
+  SELECT id, 'pamasahe', cents, logged_at, pocket, NULL, period_id FROM fare_payments
+`;
 
 function readActivity(db: SQLiteDatabase, periodId: number, limit: number) {
   return db.getAllAsync<Activity>(`
-    SELECT l.id, l.kind, l.cents, l.logged_at AS loggedAt, l.pocket, c.name AS categoryName
-    FROM lunches l LEFT JOIN custom_categories c ON l.kind = 'custom:' || c.id WHERE l.period_id = $period
-    UNION ALL
-    SELECT id, 'pamasahe', cents, logged_at, pocket, NULL FROM fare_payments WHERE period_id = $period
+    SELECT id, kind, cents, loggedAt, pocket, categoryName FROM (${expenseActivity}) WHERE periodId = $period
     UNION ALL
     SELECT id, 'baon', cents, logged_at, pocket, NULL FROM baon_topups WHERE period_id = $period
     UNION ALL
@@ -333,6 +342,11 @@ export async function readAllowanceHistory() {
 
 export async function readPeriodActivity(periodId: number) {
   return readActivity(await getDatabase(), periodId, -1);
+}
+
+export async function readExpenseHistory() {
+  const db = await getDatabase();
+  return db.getAllAsync<Expense & { periodId: number }>(`${expenseActivity} ORDER BY loggedAt DESC, id DESC, kind`);
 }
 
 export async function setAllowance(cents: number) {
@@ -565,6 +579,25 @@ export async function saveSetAside(item: Omit<SetAside, 'id'>, id?: number) {
     await db.runAsync('UPDATE set_asides SET name = ?, cents = ?, target_cents = ? WHERE id = ? AND kind = ?',
       item.name, item.cents, item.targetCents, id, item.kind);
   }
+}
+
+export async function addToIpon(goalId: number, cents: number) {
+  if (!Number.isSafeInteger(cents) || cents <= 0) throw new Error('Enter an amount above ₱0.');
+  const db = await getDatabase();
+  await db.withExclusiveTransactionAsync(async (tx) => {
+    const date = new Date();
+    const { period, fareSchedule, farePaidToday, schoolExceptions, setAsides } = await readFunds(tx, localDateKey(date));
+    if (!period) throw new Error('Set your allowance before adding to Ipon.');
+    if (!setAsides.some(({ id, kind }) => id === goalId && kind === 'goal')) {
+      throw new Error('This Ipon goal is no longer available.');
+    }
+    const { reserved } = fareReserve(date, fareSchedule, farePaidToday, schoolExceptions);
+    const otherReserved = setAsides.reduce((total, item) => total + item.cents, 0);
+    if (cents > allowanceBalance(period) - reserved - otherReserved) {
+      throw new Error('You don’t have enough free to spend for this amount.');
+    }
+    await tx.runAsync("UPDATE set_asides SET cents = cents + ? WHERE id = ? AND kind = 'goal'", cents, goalId);
+  });
 }
 
 export async function releaseSetAside(id: number) {

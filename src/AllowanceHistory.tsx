@@ -1,16 +1,17 @@
-import { themedStyles } from './theme';
-import { useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { themedStyles, ThemedTextInput } from './theme';
+import { useEffect, useMemo, useState } from 'react';
+import { FlatList, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
-  allowanceBalance, readAllowanceHistory, readPeriodActivity,
+  allowanceBalance, readAllowanceHistory, readExpenseHistory, readPeriodActivity,
   type Activity, type AllowancePeriod, type Expense,
 } from './ledger';
-import { amount } from './presentation';
+import { activityLabel, amount, parseAmount } from './presentation';
 import { ActivityRow, PageHeading } from './TabiUI';
 import type { Category, ExpenseKind } from './categories';
 import { localDateKey } from './schoolWeek';
 import { Action, DateField, ToolDialog } from './PlannerTools';
+import { pocketLabels } from './planning';
 
 const periodDate = new Intl.DateTimeFormat('en-PH', {
   month: 'short', day: 'numeric', year: 'numeric',
@@ -21,6 +22,10 @@ function periodLabel(period: AllowancePeriod) {
   if (period.closedAt === null) return `Since ${start}`;
   const end = periodDate.format(period.closedAt);
   return start === end ? start : `${start} – ${end}`;
+}
+
+function searchText(text: string) {
+  return text.toLocaleLowerCase('en-PH').normalize('NFD').replace(/\p{M}/gu, '');
 }
 
 type Props = {
@@ -36,6 +41,8 @@ export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revi
   const { colors, styles } = useStyles();
   const [periods, setPeriods] = useState<AllowancePeriod[] | null>(null);
   const [entries, setEntries] = useState<Activity[] | null>(null);
+  const [search, setSearch] = useState('');
+  const [expenseHistory, setExpenseHistory] = useState<Awaited<ReturnType<typeof readExpenseHistory>> | null>(null);
   const [failed, setFailed] = useState(false);
   const [request, setRequest] = useState(0);
   const [showFilters, setShowFilters] = useState(false);
@@ -48,16 +55,35 @@ export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revi
     return (category === null || category === entry.kind) && (!from || day >= from) && (!through || day <= through);
   });
   const filterCount = Number(category !== null) + Number(from !== null) + Number(through !== null);
+  const searching = periodId === null && search.trim() !== '';
+  const matches = useMemo(() => {
+    if (!searching || expenseHistory === null) return null;
+    const terms = searchText(search.trim()).split(/\s+/).map((word) => ({
+      word,
+      cents: parseAmount(word.replace(/^₱/, '').replace(/,(?=\d{3}(?:\D|$))/g, '')),
+    }));
+    return expenseHistory.filter((entry) => {
+      const text = searchText(`${activityLabel(entry)} ${pocketLabels[entry.pocket]}`);
+      return terms.every(({ word, cents }) => cents === entry.cents || text.includes(word));
+    });
+  }, [expenseHistory, search, searching]);
+  const labels = useMemo(() => new Map(periods?.map((period) => [
+    period.id, period.closedAt === null ? `Current allowance · ${periodLabel(period)}` : periodLabel(period),
+  ])), [periods]);
 
   useEffect(() => {
     let active = true;
     async function load() {
       try {
-        const history = await readAllowanceHistory();
-        const activity = periodId === null ? null : await readPeriodActivity(periodId);
+        const [history, activity, expenses] = await Promise.all([
+          readAllowanceHistory(),
+          periodId === null ? null : readPeriodActivity(periodId),
+          searching ? readExpenseHistory() : null,
+        ]);
         if (!active) return;
         setPeriods(history);
         setEntries(activity);
+        setExpenseHistory(expenses);
         setFailed(false);
       } catch (error) {
         console.warn('Tabi could not read allowance history.', error);
@@ -66,7 +92,7 @@ export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revi
     }
     void load();
     return () => { active = false; };
-  }, [request, revision, periodId]);
+  }, [request, revision, periodId, searching]);
 
   function openPeriod(period: AllowancePeriod) {
     setFailed(false);
@@ -113,6 +139,20 @@ export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revi
             {periodId === null ? 'Weekly recap' : `Filter activity${filterCount ? ` (${filterCount})` : ''}`}
           </Text>
         </Pressable>
+        {periodId === null && (
+          <View style={styles.search}>
+            <Ionicons name="search-outline" color={colors.muted} size={19} importantForAccessibility="no" />
+            <ThemedTextInput accessibilityLabel="Search expenses" placeholder="Search expenses" value={search}
+              onChangeText={setSearch} autoCapitalize="none" autoCorrect={false} maxLength={80}
+              returnKeyType="search" style={styles.searchInput} />
+            {search !== '' && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear search"
+                onPress={() => setSearch('')} style={styles.clearSearch}>
+                <Ionicons name="close-circle" color={colors.accent} size={20} importantForAccessibility="no" />
+              </Pressable>
+            )}
+          </View>
+        )}
       </View>
       {periodId !== null ? (
             failed || entries === null || !selected ? unavailable : (
@@ -127,6 +167,27 @@ export function AllowanceHistory({ periodId, onSelectPeriod, onEditExpense, revi
                 renderItem={({ item }) => (
                   <View style={styles.activityRow}>
                     <ActivityRow entry={item} onEdit={onEditExpense} />
+                  </View>
+                )}
+              />
+            )
+          ) : searching ? (
+            failed || matches === null ? unavailable : (
+              <FlatList
+                contentContainerStyle={styles.list}
+                keyboardShouldPersistTaps="handled"
+                data={matches}
+                keyExtractor={(entry) => `${entry.kind}-${entry.id}`}
+                ListHeaderComponent={<Text accessibilityLiveRegion="polite" style={styles.searchScope}>
+                  {matches.length} {matches.length === 1 ? 'match' : 'matches'} across all allowances
+                </Text>}
+                ListEmptyComponent={<Text style={styles.stateText}>Try a category, Cash or GCash, or an amount.</Text>}
+                renderItem={({ item }) => (
+                  <View style={styles.activityRow}>
+                    <ActivityRow entry={item} context={labels.get(item.periodId)} onEdit={(expense) => {
+                      Keyboard.dismiss();
+                      onEditExpense(expense);
+                    }} />
                   </View>
                 )}
               />
@@ -198,6 +259,11 @@ const useStyles = themedStyles((colors) => ({
   back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 44, gap: 4 },
   control: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 12 },
   controlLabel: { color: colors.accent, fontSize: 15, fontWeight: '700' },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingLeft: 12,
+    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.outline, borderRadius: 12 },
+  searchInput: { flex: 1, minHeight: 46, color: colors.text, fontSize: 16, paddingVertical: 8, paddingRight: 8 },
+  clearSearch: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  searchScope: { color: colors.muted, fontSize: 14, fontWeight: '600', marginBottom: 4 },
   list: { width: '100%', maxWidth: 540, alignSelf: 'center', paddingHorizontal: 22, paddingBottom: 24, gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: 16,
     paddingHorizontal: 14, paddingVertical: 13, gap: 8,

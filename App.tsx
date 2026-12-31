@@ -100,7 +100,10 @@ function Tabi() {
     setLoading(true);
     try {
       const result = await readToday(localDateKey(new Date()));
-      if (read === latestRead.current) setToday(result);
+      if (read === latestRead.current) {
+        setToday(result);
+        setHistoryRevision((revision) => revision + 1);
+      }
     } catch (error) {
       console.warn('Tabi could not open the ledger.', error);
       if (read === latestRead.current) setToday(null);
@@ -392,7 +395,6 @@ function Tabi() {
     setEditingExpense(null);
     setQuickNotice((notice) => notice?.expense?.id === expense.id && notice.expense.kind === expense.kind
       ? null : notice);
-    setHistoryRevision((revision) => revision + 1);
     void refresh();
   }
 
@@ -798,12 +800,12 @@ function Tabi() {
           tool={plannerTool}
           today={today}
           date={date}
+          freeToSpend={freeToSpend}
           onClose={() => setPlannerTool(null)}
           onChanged={refresh}
           onRestored={() => {
             setPlannerTool(null);
             setHistoryPeriod(null);
-            setHistoryRevision((revision) => revision + 1);
             setQuickNotice({ message: 'Backup restored' });
             goToTab('today');
             void refresh();

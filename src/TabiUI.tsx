@@ -104,10 +104,11 @@ const activityIcons: Partial<Record<Activity['kind'], Icon>> = {
   transfer: 'swap-horizontal-outline',
 };
 
-export function ActivityRow({ entry, onEdit, divided = false }: {
+export function ActivityRow({ entry, onEdit, divided = false, context }: {
   entry: Activity;
   onEdit?: (expense: Expense) => void;
   divided?: boolean;
+  context?: string;
 }) {
   const { colors, styles } = useStyles();
   const editable = entry.kind !== 'baon' && entry.kind !== 'correction' && entry.kind !== 'transfer' && onEdit;
@@ -123,6 +124,7 @@ export function ActivityRow({ entry, onEdit, divided = false }: {
         <Text style={styles.rowMeta}>
           {activityDate.format(entry.loggedAt)}{'pocket' in entry && entry.kind !== 'transfer' ? ` · ${pocketLabels[entry.pocket]}` : ''}
         </Text>
+        {context && <Text style={styles.rowMeta}>{context}</Text>}
       </View>
       <Text style={[styles.rowAmount, entry.kind === 'baon' && styles.activeLabel]}>{activityAmount(entry)}</Text>
       {editable && <Ionicons name="chevron-forward" color={colors.muted} size={15} importantForAccessibility="no" />}
@@ -134,7 +136,7 @@ export function ActivityRow({ entry, onEdit, divided = false }: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Edit ${label}, ${amount(entry.cents)}, ${activityDate.format(entry.loggedAt)}`}
+      accessibilityLabel={`Edit ${label}, ${amount(entry.cents)}, ${activityDate.format(entry.loggedAt)}${context ? `, ${context}` : ''}`}
       onPress={() => onEdit(entry)}
       style={({ pressed }) => [...rowStyle, pressed && styles.pressed]}
     >
