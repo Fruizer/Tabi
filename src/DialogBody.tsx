@@ -12,38 +12,51 @@ export function DialogBody({ children, layout, card, bounces = true, footer, pan
   card: StyleProp<ViewStyle>;
   bounces?: boolean;
   footer?: ReactNode;
-  panel?: { header: ReactNode; detail: ReactNode };
+  panel?: { header: ReactNode; detail: ReactNode; compact?: ReactNode };
 }) {
   const { styles } = useStyles();
+  const compact = panel?.compact;
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.body}>
       <Animated.View accessible={false} pointerEvents="none" style={styles.backdrop} entering={dialogBackdropIn} />
       {panel ? (
         <View style={[layout, styles.footerLayout]}>
-          <Animated.View accessibilityViewIsModal style={[card, styles.panel]} entering={dialogCardIn}>
-            {panel.header}
-            <View style={styles.panes}>
-              <View style={styles.panes} pointerEvents={panel.detail ? 'none' : 'auto'}
-                accessibilityElementsHidden={!!panel.detail}
-                importantForAccessibility={panel.detail ? 'no-hide-descendants' : 'auto'}>
-                <ScrollView contentContainerStyle={styles.panelContent} keyboardShouldPersistTaps="handled"
-                  keyboardDismissMode="on-drag" bounces={bounces}>
-                  {children}
-                </ScrollView>
-                {footer && <View style={styles.panelFooter}>{footer}</View>}
-              </View>
-              {panel.detail && (
-                <View style={styles.detail}>
-                  <Animated.View style={styles.panes} entering={detailIn}>
-                    <ScrollView contentContainerStyle={styles.detailContent}
-                      keyboardShouldPersistTaps="handled" bounces={bounces}>
-                      {panel.detail}
-                    </ScrollView>
-                  </Animated.View>
+          <View accessibilityElementsHidden={!!compact}
+            importantForAccessibility={compact ? 'no-hide-descendants' : 'auto'} pointerEvents={compact ? 'none' : 'auto'}
+            style={[styles.panelSlot, !!compact && styles.hidden]}>
+            <Animated.View accessibilityViewIsModal style={[card, styles.panel]} entering={dialogCardIn}>
+              {panel.header}
+              <View style={styles.panes}>
+                <View style={styles.panes} pointerEvents={panel.detail ? 'none' : 'auto'}
+                  accessibilityElementsHidden={!!panel.detail}
+                  importantForAccessibility={panel.detail ? 'no-hide-descendants' : 'auto'}>
+                  <ScrollView contentContainerStyle={styles.panelContent} keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode="on-drag" bounces={bounces}>
+                    {children}
+                  </ScrollView>
+                  {footer && <View style={styles.panelFooter}>{footer}</View>}
                 </View>
-              )}
-            </View>
-          </Animated.View>
+                {panel.detail && (
+                  <View style={styles.detail}>
+                    <Animated.View style={styles.panes} entering={detailIn}>
+                      <ScrollView contentContainerStyle={styles.detailContent}
+                        keyboardShouldPersistTaps="handled" bounces={bounces}>
+                        {panel.detail}
+                      </ScrollView>
+                    </Animated.View>
+                  </View>
+                )}
+              </View>
+            </Animated.View>
+          </View>
+          {compact && (
+            <ScrollView style={styles.compact} contentContainerStyle={styles.compactLayout}
+              keyboardShouldPersistTaps="handled" bounces={bounces}>
+              <Animated.View accessibilityViewIsModal style={[card, styles.compactCard]} entering={detailIn}>
+                {compact}
+              </Animated.View>
+            </ScrollView>
+          )}
         </View>
       ) : footer ? (
         <View style={[layout, styles.footerLayout]}>
@@ -72,6 +85,7 @@ const useStyles = themedStyles((colors) => ({
   scrollCard: { flexShrink: 1, maxHeight: '100%' },
   scroll: { flexGrow: 0, flexShrink: 1 },
   scrollContent: { gap: 8 },
+  panelSlot: { flex: 1, width: '100%', alignItems: 'center' },
   panel: { flex: 1, padding: 0, gap: 0, overflow: 'hidden' },
   panes: { flex: 1 },
   panelContent: { padding: 16, gap: 14 },
@@ -79,5 +93,10 @@ const useStyles = themedStyles((colors) => ({
     borderTopColor: colors.line },
   detail: { ...StyleSheet.absoluteFill, backgroundColor: colors.surface },
   detailContent: { padding: 16, gap: 16 },
+  hidden: { opacity: 0 },
+  compact: { ...StyleSheet.absoluteFill },
+  compactLayout: { flexGrow: 1, paddingHorizontal: 20, paddingVertical: 12,
+    alignItems: 'center', justifyContent: 'center' },
+  compactCard: { maxWidth: 370, padding: 16, gap: 12 },
   backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
 }));

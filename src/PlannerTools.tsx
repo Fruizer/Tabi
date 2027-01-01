@@ -7,7 +7,7 @@ import type { Today } from './ledger';
 import { addCustomCategory, addToIpon, allowanceBalance, releaseSetAside, saveSetAside, setFeaturedIpon,
   setNextBaon, setSchoolException, transferPocket } from './ledger';
 import { chooseBackup, exportBackup, restoreBackup } from './backup';
-import { dateFromKey, pocketLabels, shiftDate, type Pocket, type SchoolException, type SetAsideKind } from './planning';
+import { dateFromKey, displayedIponGoal, pocketLabels, shiftDate, type Pocket, type SchoolException, type SetAsideKind } from './planning';
 import { amount, parseAmount } from './presentation';
 import { localDateKey } from './schoolWeek';
 import { feedback, PressFeedback } from './motion';
@@ -86,26 +86,35 @@ export function Action({ label, onPress, primary = false, disabled = false }: {
 
 export function ToolDialog({ title, onClose, children, footer, closeLabel = 'Done', panel }: {
   title?: string; onClose: () => void; children: ReactNode; footer?: ReactNode; closeLabel?: string;
-  panel?: { detail: ReactNode };
+  panel?: { detail: ReactNode; compact?: { title: string; content: ReactNode } };
 }) {
   const { styles } = useStyles();
   const [calendar, setCalendar] = useState<CalendarRequest | null>(null);
   function cancelDate() {
     setCalendar(null);
   }
-  const heading = title && (
-    <View style={[styles.header, panel && styles.panelHeader]}>
-      <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-      <Pressable accessibilityRole="button" onPress={onClose} style={styles.close}>
-        <Text style={styles.actionText}>{closeLabel}</Text>
-      </Pressable>
-    </View>
+  function renderHeading(text: string, label: string, pinned = false) {
+    return (
+      <View style={[styles.header, pinned && styles.panelHeader]}>
+        <Text accessibilityRole="header" style={styles.title}>{text}</Text>
+        <Pressable accessibilityRole="button" onPress={onClose} style={styles.close}>
+          <Text style={styles.actionText}>{label}</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  const heading = title && renderHeading(title, closeLabel, !!panel);
+  const compact = panel?.compact && (
+    <>
+      {renderHeading(panel.compact.title, 'Cancel')}
+      {panel.compact.content}
+    </>
   );
   return (
     <Modal transparent onRequestClose={calendar ? cancelDate : onClose}>
       <DialogBody layout={[styles.layout, panel && !calendar && styles.panelLayout]} card={styles.dialog}
         footer={calendar ? undefined : footer}
-        panel={panel && !calendar ? { header: heading, detail: panel.detail } : undefined}>
+        panel={panel && !calendar ? { header: heading, detail: panel.detail, compact } : undefined}>
         {calendar ? (
           <TabiCalendar {...calendar} onCancel={cancelDate}
             onConfirm={(picked) => {
@@ -144,6 +153,7 @@ export function PlannerTools({ tool, today, date, freeToSpend, onClose, onChange
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [message, setMessage] = useState('');
+  const [goalListNotice, setGoalListNotice] = useState('');
   const [restoreRequest, setRestoreRequest] = useState<Awaited<ReturnType<typeof chooseBackup>>>(null);
   const [paceDate, setPaceDate] = useState(today.period?.nextBaonOn ?? null);
   const [name, setName] = useState('');
@@ -195,7 +205,7 @@ export function PlannerTools({ tool, today, date, freeToSpend, onClose, onChange
     setTarget(item?.targetCents ? String(item.targetCents / 100) : '');
   }
 
-  function saveAllocation() {
+  async function saveAllocation() {
     if (!setAside) return;
     const cents = money.trim() === '' ? 0 : parseAmount(money);
     const targetCents = setAside.kind === 'goal' ? parseAmount(target) : null;
@@ -203,10 +213,15 @@ export function PlannerTools({ tool, today, date, freeToSpend, onClose, onChange
       setMessage('Enter a name and valid amounts.');
       return;
     }
-    void run(async () => {
-      await saveSetAside({ name: name.trim(), cents, kind: setAside.kind, targetCents }, setAside.id);
+    Keyboard.dismiss();
+    const saved = await run(
+      () => saveSetAside({ name: name.trim(), cents, kind: setAside.kind, targetCents }, setAside.id),
+      '',
+    );
+    if (saved) {
+      setGoalListNotice('Set-aside saved.');
       setSetAside(null);
-    }, 'Set-aside saved.');
+    }
   }
 
   function saveException() {
@@ -280,6 +295,9 @@ export function PlannerTools({ tool, today, date, freeToSpend, onClose, onChange
     </>
   );
   if (tool === 'setAsides' || iponOnly) {
+    const editedGoal = setAside?.kind === 'goal' ? goals.find(({ id }) => id === setAside.id) : undefined;
+    const pinned = editedGoal !== undefined && editedGoal.id === today.featuredIponId;
+    const shown = editedGoal !== undefined && editedGoal.id === displayedIponGoal(goals, today.featuredIponId)?.id;
     const detail = contributionGoal ? (
       <>
         <View style={styles.goalSummary}>
@@ -311,46 +329,63 @@ export function PlannerTools({ tool, today, date, freeToSpend, onClose, onChange
         <Action label="Confirm addition" primary disabled={busy || !canContribute} onPress={async () => {
           if (!canContribute || !contributionCents) return;
           Keyboard.dismiss();
-          const saved = await run(() => addToIpon(contributionGoal.id, contributionCents),
-            `${amount(contributionCents)} added to ${contributionGoal.name}.`);
-          if (saved) closeContribution();
-        }} />
-        {status}
-      </>
-    ) : setAside ? (
-      <>
-        <Field label="Name" value={name} onChange={setName} />
-        <Field label={setAside.kind === 'goal' ? 'Saved so far' : 'Amount to reserve'}
-          value={money} onChange={setMoney} money />
-        {setAside.kind === 'goal' && <Field label="Target amount" value={target} onChange={setTarget} money />}
-        <Action label={setAside.kind === 'goal' ? 'Save Ipon goal' : 'Save reserve'}
-          primary disabled={busy} onPress={saveAllocation} />
-        {setAside.id !== undefined && (
-          <Action label={setAside.kind === 'goal' ? 'Release money and remove goal' : 'Release reserve'} disabled={busy} onPress={() => {
-            const id = setAside.id;
-            if (id !== undefined) void run(async () => {
-              await releaseSetAside(id);
-              setSetAside(null);
-            }, 'Set-aside released.');
-          }} />
-        )}
-        <Action label="Cancel edit" disabled={busy} onPress={() => {
-          Keyboard.dismiss();
-          setMessage('');
-          setSetAside(null);
+          const saved = await run(() => addToIpon(contributionGoal.id, contributionCents), '');
+          if (saved) {
+            setGoalListNotice(`${amount(contributionCents)} added to ${contributionGoal.name}.`);
+            closeContribution();
+          }
         }} />
         {status}
       </>
     ) : null;
-    const detailTitle = contributionGoal ? 'Add to Ipon' : setAside
-      ? `${setAside.id === undefined ? 'New' : 'Edit'} ${setAside.kind === 'goal' ? 'Ipon goal' : 'reserve'}`
-      : plannerTitles[tool];
+    const editor = setAside && (
+      <>
+        <Field label="Name" value={name} onChange={setName} />
+        {setAside.kind === 'goal' ? (
+          <View style={styles.row}>
+            <View style={styles.amountField}><Field label="Saved so far" value={money} onChange={setMoney} money /></View>
+            <View style={styles.amountField}><Field label="Target amount" value={target} onChange={setTarget} money /></View>
+          </View>
+        ) : <Field label="Amount to reserve" value={money} onChange={setMoney} money />}
+        <Action label={setAside.kind === 'goal' ? 'Save Ipon goal' : 'Save reserve'}
+          primary disabled={busy} onPress={saveAllocation} />
+        {setAside.id !== undefined && (
+          <View style={styles.editorLinks}>
+            {editedGoal && (
+              <Pressable accessibilityRole="button" disabled={busy} style={styles.editorLink} onPress={() => {
+                Keyboard.dismiss();
+                void run(() => setFeaturedIpon(pinned ? null : editedGoal.id),
+                  pinned ? 'Today will pick a goal automatically.' : 'Goal shown on Today.');
+              }}>
+                <Text style={styles.actionText}>{pinned ? 'Unpin from Today' : shown ? 'Pin to Today' : 'Show on Today'}</Text>
+              </Pressable>
+            )}
+            <Pressable accessibilityRole="button" disabled={busy} style={styles.editorLink} onPress={async () => {
+              const id = setAside.id;
+              if (id === undefined) return;
+              Keyboard.dismiss();
+              const released = await run(() => releaseSetAside(id), '');
+              if (released) {
+                setGoalListNotice('Set-aside released.');
+                setSetAside(null);
+              }
+            }}>
+              <Text style={styles.releaseLink}>{setAside.kind === 'goal' ? 'Release money and remove goal' : 'Release reserve'}</Text>
+            </Pressable>
+          </View>
+        )}
+        {status}
+      </>
+    );
+    const editorTitle = setAside
+      ? `${setAside.id === undefined ? 'New' : 'Edit'} ${setAside.kind === 'goal' ? 'Ipon goal' : 'reserve'}` : null;
     return (
-      <ToolDialog title={detailTitle} onClose={close} closeLabel={detail ? 'Back' : 'Done'}
-        panel={{ detail }}
+      <ToolDialog title={contributionGoal ? 'Add to Ipon' : plannerTitles[tool]}
+        onClose={close} closeLabel={detail ? 'Back' : 'Done'}
+        panel={{ detail, compact: editorTitle ? { title: editorTitle, content: editor } : undefined }}
         footer={(
           <View style={styles.goalActions}>
-            {!detail && status}
+            {goalListNotice !== '' && <Text accessibilityLiveRegion="polite" style={styles.message}>{goalListNotice}</Text>}
             <View style={styles.row}>
               {!iponOnly && <Action label="New reserve" disabled={busy} onPress={() => editSetAside('reserve')} />}
               <Action label="New Ipon goal" primary disabled={busy} onPress={() => editSetAside('goal')} />
@@ -366,8 +401,7 @@ export function PlannerTools({ tool, today, date, freeToSpend, onClose, onChange
           onAdd={(id) => {
             setMessage('');
             setContributionGoalId(id);
-          }}
-          onFeature={(id) => void run(() => setFeaturedIpon(id), id === null ? 'Today will pick a goal automatically.' : 'Goal shown on Today.')} />
+          }} />
       </ToolDialog>
     );
   }
@@ -491,6 +525,10 @@ const useStyles = themedStyles((colors) => ({
   primary: { backgroundColor: colors.primary },
   primaryText: { color: colors.onPrimary },
   field: { gap: 4 },
+  amountField: { flex: 1, minWidth: 120 },
+  editorLinks: { borderTopWidth: 1, borderTopColor: colors.line },
+  editorLink: { minHeight: 44, justifyContent: 'center' },
+  releaseLink: { color: colors.danger, fontSize: 14, fontWeight: '600' },
   label: { color: colors.text, fontSize: 14, fontWeight: '600' },
   input: { color: colors.text, fontSize: 17, minHeight: 48, paddingHorizontal: 12, borderRadius: 11,
     borderWidth: 1, borderColor: colors.outline, backgroundColor: colors.background },
